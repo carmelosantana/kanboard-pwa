@@ -1,0 +1,180 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const test = require("node:test");
+const vm = require("node:vm");
+
+const ORIGIN = "https://kb.test";
+const BASE = "/kanboard/";
+const VERSION = "0.1.0";
+const STATIC = "pwa-static-0.1.0";
+const OLD_STATIC = "pwa-static-0.0.9";
+const OFFLINE = BASE + "?controller=PwaController&action=offline&plugin=Pwa";
+const TASK_PAGE = BASE + "?controller=TaskViewController&action=show";
+const CORE_CSS = BASE + "assets/css/app.min.css";
+const HARBOR_CSS = BASE + "plugins/Harbor/Assets/css/tokens.css";
+const source = fs.readFileSync(`${__dirname}/../Assets/sw.js`, "utf8")
+    .replace("__PWA_VERSION__", JSON.stringify(VERSION))
+    .replace("__PWA_BASE__", JSON.stringify(BASE));
+
+function response(body, contentType) {
+    return {
+        body,
+        ok: true,
+        type: "basic",
+        redirected: false,
+        headers: new Headers({ "Content-Type": contentType }),
+        clone: () => response(body, contentType),
+    };
+}
+
+function worker({ network = response("stylesheet", "text/css"), entries = [] } = {}) {
+    const handlers = new Map();
+    const storage = new Map(entries);
+    const requests = [];
+    const cacheKey = request => typeof request === "string"
+        ? new URL(request, ORIGIN).href
+        : request.url;
+    const caches = {
+        async open(name) {
+            if (!storage.has(name)) {
+                storage.set(name, new Map());
+            }
+            const entries = storage.get(name);
+            return {
+                match: async request => entries.get(cacheKey(request)),
+                put: async (request, value) => entries.set(cacheKey(request), value),
+            };
+        },
+        async match(request, { cacheName } = {}) {
+            if (cacheName !== undefined) {
+                return storage.get(cacheName)?.get(cacheKey(request));
+            }
+            for (const entries of storage.values()) {
+                if (entries.has(cacheKey(request))) {
+                    return entries.get(cacheKey(request));
+                }
+            }
+        },
+        keys: async () => [...storage.keys()],
+        delete: async name => storage.delete(name),
+    };
+    vm.runInNewContext(source, {
+        URL,
+        caches,
+        fetch: async request => {
+            requests.push(request);
+            if (network instanceof Error) {
+                throw network;
+            }
+            return network;
+        },
+        self: {
+            location: { origin: ORIGIN },
+            clients: { claim: async () => {} },
+            addEventListener: (type, handler) => handlers.set(type, handler),
+        },
+    }, { filename: "sw.js" });
+
+    async function dispatch(type, properties) {
+        const pending = [];
+        let result;
+        handlers.get(type)?.({
+            ...properties,
+            waitUntil: promise => pending.push(promise),
+            respondWith: promise => { result = promise; },
+        });
+        const value = await result;
+        await Promise.all(pending);
+        return value;
+    }
+
+    return {
+        caches,
+        requests,
+        dispatch,
+        request: (path, options) => dispatch("fetch", {
+            request: { url: cacheKey(path), method: "GET", mode: "same-origin", ...options },
+        }),
+    };
+}
+
+test("navigation uses the network and stores no signed-in page", async () => {
+    const page = response("signed-in page", "text/html");
+    const sw = worker({ network: page });
+
+    assert.equal(await sw.request(TASK_PAGE, { mode: "navigate" }), page);
+    assert.equal(sw.requests.length, 1);
+    assert.deepEqual(await sw.caches.keys(), []);
+});
+
+test("offline navigation serves the page from the current Pwa cache", async () => {
+    const page = response("offline page", "text/html");
+    const stalePage = response("other cached page", "text/html");
+    const sw = worker({ network: new Error("offline") });
+    await (await sw.caches.open("other-app")).put(OFFLINE, stalePage);
+    await (await sw.caches.open(STATIC)).put(OFFLINE, page);
+
+    assert.equal(await sw.request(TASK_PAGE, { mode: "navigate" }), page);
+    assert.equal(sw.requests.length, 1);
+});
+
+for (const path of [CORE_CSS, HARBOR_CSS]) {
+    test(`${path} is stored and served cache-first`, async () => {
+        const stylesheet = response("stylesheet", "text/css");
+        const sw = worker({ network: stylesheet });
+
+        assert.equal(await sw.request(path), stylesheet);
+        const stored = await sw.caches.match(path, { cacheName: STATIC });
+        assert.equal(stored?.body, stylesheet.body);
+        assert.equal(await sw.request(path), stored);
+        assert.equal(sw.requests.length, 1);
+    });
+}
+
+const bypassed = [
+    { path: TASK_PAGE },
+    { path: BASE + "jsonrpc.php" },
+    { path: BASE + "assets/app.webmanifest" },
+    { path: "https://other.test" + CORE_CSS },
+    { path: CORE_CSS, options: { method: "POST" } },
+    { path: "/evil/assets/x" },
+    { path: "/evil" + BASE + "assets/x" },
+];
+
+for (const { path, options } of bypassed) {
+    test(`bypasses ${options?.method ?? "GET"} ${path}`, async () => {
+        const sw = worker();
+
+        assert.equal(await sw.request(path, options), undefined);
+        assert.equal(sw.requests.length, 0);
+        assert.deepEqual(await sw.caches.keys(), []);
+    });
+}
+
+for (const contentType of ["text/html; charset=utf-8", "application/json"]) {
+    test(`serves ${contentType} from an asset URL without storing it`, async () => {
+        const page = response("signed-in content", contentType);
+        const sw = worker({ network: page });
+
+        assert.equal(await sw.request(CORE_CSS), page);
+        assert.equal(await sw.caches.match(CORE_CSS), undefined);
+    });
+}
+
+test("activate deletes only older Pwa caches", async () => {
+    const sw = worker({
+        entries: [[OLD_STATIC, new Map()], [STATIC, new Map()], ["other-app", new Map()]],
+    });
+
+    await sw.dispatch("activate");
+
+    assert.deepEqual(await sw.caches.keys(), [STATIC, "other-app"]);
+});
+
+test("logout deletes the current Pwa cache", async () => {
+    const sw = worker({ entries: [[STATIC, new Map()], ["other-app", new Map()]] });
+
+    await sw.dispatch("message", { data: { type: "logout" } });
+
+    assert.deepEqual(await sw.caches.keys(), ["other-app"]);
+});

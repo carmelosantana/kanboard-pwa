@@ -33,7 +33,7 @@ self.addEventListener("fetch", event => {
         return;
     }
     if (request.mode === "navigate") {
-        event.respondWith(fetch(request).catch(() => caches.match(OFFLINE)));
+        event.respondWith(fetch(request).catch(() => caches.match(OFFLINE, { cacheName: STATIC })));
         return;
     }
     const url = new URL(request.url);
