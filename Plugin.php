@@ -3,6 +3,7 @@
 namespace Kanboard\Plugin\Pwa;
 
 use Kanboard\Core\Plugin\Base;
+use Kanboard\Plugin\Pwa\Service\ThemeColors;
 
 class Plugin extends Base
 {
@@ -10,6 +11,9 @@ class Plugin extends Base
 
     public function initialize(): void
     {
+        $this->container['pwaThemeColors'] = static function ($container) {
+            return new ThemeColors($container);
+        };
     }
 
     public function getPluginName(): string
