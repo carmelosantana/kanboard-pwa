@@ -34,4 +34,15 @@ class PwaController extends BaseController
             ->withBody(json_encode($manifest, JSON_UNESCAPED_SLASHES))
             ->send();
     }
+
+    public function offline(): void
+    {
+        $this->response->withHeader('Cache-Control', 'no-cache')->html(
+            $this->template->render('Pwa:offline', [
+                'appName' => $this->configModel->get('pwa_app_name', 'Kanboard'),
+                'basePath' => rtrim((string) $this->helper->url->dir(), '/').'/',
+                'colors' => $this->container['pwaThemeColors']->colors(),
+            ])
+        );
+    }
 }
