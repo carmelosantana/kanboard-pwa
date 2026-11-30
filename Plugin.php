@@ -3,6 +3,8 @@
 namespace Kanboard\Plugin\Pwa;
 
 use Kanboard\Core\Plugin\Base;
+use Kanboard\Core\Security\Role;
+use Kanboard\Plugin\Pwa\Service\ManifestBuilder;
 use Kanboard\Plugin\Pwa\Service\ThemeColors;
 
 class Plugin extends Base
@@ -14,6 +16,11 @@ class Plugin extends Base
         $this->container['pwaThemeColors'] = static function ($container) {
             return new ThemeColors($container);
         };
+        $this->container['pwaManifestBuilder'] = static function ($container) {
+            return new ManifestBuilder($container);
+        };
+
+        $this->applicationAccessMap->add('PwaController', 'manifest', Role::APP_PUBLIC);
     }
 
     public function getPluginName(): string

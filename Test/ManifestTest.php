@@ -1,0 +1,96 @@
+<?php
+
+use Kanboard\Core\Controller\Runner;
+use Kanboard\Core\Http\Request;
+use Kanboard\Core\Http\Response;
+use Kanboard\Core\Session\SessionManager;
+use Kanboard\Plugin\Pwa\Plugin;
+use Kanboard\Plugin\Pwa\Service\ManifestBuilder;
+use KanboardTests\units\Base;
+
+class ManifestTest extends Base
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->container['harborTheme'] = new class {
+            public function colors(): array
+            {
+                return ['light' => '#f8f5f2', 'dark' => '#080f17'];
+            }
+        };
+        (new Plugin($this->container))->initialize();
+    }
+
+    public function testBuildsManifestForSubdirectoryInstall(): void
+    {
+        $this->assertTrue($this->container['configModel']->save(['pwa_app_name' => 'Team Board']));
+        $manifest = (new ManifestBuilder($this->container))->build('/kanboard/');
+
+        $this->assertSame('/kanboard/', $manifest['id']);
+        $this->assertSame('/kanboard/', $manifest['scope']);
+        $this->assertSame('/kanboard/?controller=DashboardController&action=show', $manifest['start_url']);
+        $this->assertSame('standalone', $manifest['display']);
+        $this->assertSame('Team Board', $manifest['name']);
+        $this->assertSame('Team Board', $manifest['short_name']);
+        $this->assertSame('#080f17', $manifest['theme_color']);
+        $this->assertSame('#080f17', $manifest['background_color']);
+        $this->assertArrayNotHasKey('shortcuts', $manifest);
+
+        $this->assertCount(4, $manifest['icons']);
+        $icons = array_column($manifest['icons'], null, 'src');
+        $iconBase = '/kanboard/plugins/Pwa/Assets/icons/';
+        foreach (['icon' => 'any', 'maskable' => 'maskable'] as $filename => $purpose) {
+            foreach ([192, 512] as $size) {
+                $src = $iconBase.$filename.'-'.$size.'.png';
+                $this->assertArrayHasKey($src, $icons);
+                $this->assertSame($size.'x'.$size, $icons[$src]['sizes']);
+                $this->assertSame('image/png', $icons[$src]['type']);
+                $this->assertSame($purpose, $icons[$src]['purpose']);
+            }
+        }
+    }
+
+    public function testUsesRootScopeAndDefaultName(): void
+    {
+        $manifest = (new ManifestBuilder($this->container))->build('/');
+
+        $this->assertSame('/', $manifest['scope']);
+        $this->assertSame('Kanboard', $manifest['name']);
+        $this->assertSame('Kanboard', $manifest['short_name']);
+    }
+
+    public function testServesManifestToAnonymousRequest(): void
+    {
+        $query = ['controller' => 'PwaController', 'action' => 'manifest', 'plugin' => 'Pwa'];
+        $this->container['request'] = new Request($this->container, [
+            'PHP_SELF' => '/kanboard/index.php',
+            'REQUEST_METHOD' => 'GET',
+            'REQUEST_URI' => '/kanboard/?'.http_build_query($query),
+        ], $query);
+        $this->container['sessionManager'] = $this->createStub(SessionManager::class);
+        $this->container['cspRules'] = [];
+
+        $response = $this->getMockBuilder(Response::class)
+            ->setConstructorArgs([$this->container])
+            ->onlyMethods(['send', 'redirect'])
+            ->getMock();
+        $response->expects($this->once())->method('send');
+        $response->expects($this->never())->method('redirect');
+        $this->container['response'] = $response;
+
+        $this->container['router']->dispatch();
+        (new Runner($this->container))->execute();
+
+        $this->assertSame(200, (new ReflectionProperty(Response::class, 'httpStatusCode'))->getValue($response));
+        $headers = (new ReflectionProperty(Response::class, 'httpHeaders'))->getValue($response);
+        $this->assertSame('application/manifest+json', $headers['Content-Type']);
+        $this->assertSame('no-cache', $headers['Cache-Control']);
+        $this->assertSame('nosniff', $headers['X-Content-Type-Options']);
+        $manifest = (new ManifestBuilder($this->container))->build('/kanboard/');
+        $this->assertSame(
+            json_encode($manifest, JSON_UNESCAPED_SLASHES),
+            (new ReflectionProperty(Response::class, 'httpBody'))->getValue($response)
+        );
+    }
+}
