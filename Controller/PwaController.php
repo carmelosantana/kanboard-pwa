@@ -3,9 +3,26 @@
 namespace Kanboard\Plugin\Pwa\Controller;
 
 use Kanboard\Controller\BaseController;
+use Kanboard\Plugin\Pwa\Plugin;
 
 class PwaController extends BaseController
 {
+    public function worker(): void
+    {
+        $script = file_get_contents(__DIR__.'/../Assets/sw.js');
+        $script = str_replace(
+            ['__PWA_VERSION__', '__PWA_BASE__'],
+            [json_encode(Plugin::VERSION), json_encode((string) $this->helper->url->dir(), JSON_UNESCAPED_SLASHES)],
+            $script
+        );
+
+        $this->response
+            ->withContentType('text/javascript; charset=utf-8')
+            ->withHeader('Cache-Control', 'no-cache')
+            ->withBody($script)
+            ->send();
+    }
+
     public function manifest(): void
     {
         $manifest = $this->container['pwaManifestBuilder']->build((string) $this->helper->url->dir());

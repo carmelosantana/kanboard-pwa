@@ -21,6 +21,7 @@ class Plugin extends Base
         };
 
         $this->applicationAccessMap->add('PwaController', 'manifest', Role::APP_PUBLIC);
+        $this->applicationAccessMap->add('PwaController', 'worker', Role::APP_PUBLIC);
     }
 
     public function getPluginName(): string

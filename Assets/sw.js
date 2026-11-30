@@ -1,0 +1,56 @@
+"use strict";
+
+const VERSION = __PWA_VERSION__;
+const BASE = __PWA_BASE__;
+const CACHE_PREFIX = "pwa-static-";
+const STATIC = CACHE_PREFIX + VERSION;
+const OFFLINE = BASE + "?controller=PwaController&action=offline&plugin=Pwa";
+const PRECACHE = [OFFLINE, BASE + "plugins/Pwa/Assets/icons/icon-192.png"];
+const escapedBase = BASE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const STATIC_PATH = new RegExp("^" + escapedBase + "(?:assets/|plugins/[^/]+/Assets/)");
+
+self.addEventListener("install", event => {
+    event.waitUntil(caches.open(STATIC).then(cache => cache.addAll(PRECACHE)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener("activate", event => {
+    event.waitUntil(caches.keys()
+        .then(keys => Promise.all(keys
+            .filter(key => key.startsWith(CACHE_PREFIX) && key !== STATIC)
+            .map(key => caches.delete(key))))
+        .then(() => self.clients.claim()));
+});
+
+self.addEventListener("message", event => {
+    if (event.data && event.data.type === "logout") {
+        event.waitUntil(caches.delete(STATIC));
+    }
+});
+
+self.addEventListener("fetch", event => {
+    const request = event.request;
+    if (request.method !== "GET") {
+        return;
+    }
+    if (request.mode === "navigate") {
+        event.respondWith(fetch(request).catch(() => caches.match(OFFLINE)));
+        return;
+    }
+    const url = new URL(request.url);
+    if (url.origin !== self.location.origin || !STATIC_PATH.test(url.pathname) || url.pathname.endsWith(".webmanifest")) {
+        return;
+    }
+    event.respondWith(caches.open(STATIC).then(async cache => {
+        const hit = await cache.match(request);
+        if (hit) {
+            return hit;
+        }
+        const response = await fetch(request);
+        const contentType = response.headers.get("Content-Type");
+        if (response.ok && response.type === "basic" && !response.redirected
+            && contentType && !/\b(?:html|xhtml|json)\b/i.test(contentType)) {
+            event.waitUntil(cache.put(request, response.clone()));
+        }
+        return response;
+    }));
+});
