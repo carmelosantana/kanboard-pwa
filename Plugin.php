@@ -23,6 +23,12 @@ class Plugin extends Base
         $this->applicationAccessMap->add('PwaController', 'manifest', Role::APP_PUBLIC);
         $this->applicationAccessMap->add('PwaController', 'worker', Role::APP_PUBLIC);
         $this->applicationAccessMap->add('PwaController', 'offline', Role::APP_PUBLIC);
+        $this->applicationAccessMap->add('PwaSettingsController', ['show', 'save'], Role::APP_ADMIN);
+
+        $this->hook->on('template:config:sidebar', ['template' => 'Pwa:config/sidebar']);
+        $this->hook->on('kit:modules', static fn (string $controller, ?string $plugin): array =>
+            $controller === 'PwaSettingsController' && $plugin === 'Pwa' ? ['settings'] : []
+        );
 
         $this->template->hook->attach('template:layout:head', 'Pwa:head', [
             'getPwaHeadData' => function (): array {

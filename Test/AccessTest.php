@@ -42,8 +42,6 @@ class AccessTest extends Base
             $this->assertFalse($authorization->isAllowed('PwaSettingsController', $action, Role::APP_PUBLIC), $action);
         }
 
-        $this->markTestIncomplete('Task 9 adds PwaSettingsController and its admin rules.');
-
         foreach (['show', 'save'] as $action) {
             $this->assertTrue($authorization->isAllowed('PwaSettingsController', $action, Role::APP_ADMIN), $action);
             $this->assertFalse($authorization->isAllowed('PwaSettingsController', $action, Role::APP_MANAGER), $action);
