@@ -1,0 +1,17 @@
+{
+    "name": "Pwa",
+    "description": "Installable phone app shell for Kanboard, on Harbor.",
+    "version": "0.1.0",
+    "author": "Carmelo Santana",
+    "homepage": "https://github.com/carmelosantana/kanboard-pwa",
+    "license": "MIT",
+    "kanboard_version": ">=1.2.47",
+    "php_version": ">=8.4",
+    "requires": [
+        {
+            "plugin": "Harbor",
+            "min_version": "2.5.0",
+            "reason": "Provides theme colors and the phone layout."
+        }
+    ]
+}
