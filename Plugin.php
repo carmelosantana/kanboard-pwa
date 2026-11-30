@@ -23,6 +23,20 @@ class Plugin extends Base
         $this->applicationAccessMap->add('PwaController', 'manifest', Role::APP_PUBLIC);
         $this->applicationAccessMap->add('PwaController', 'worker', Role::APP_PUBLIC);
         $this->applicationAccessMap->add('PwaController', 'offline', Role::APP_PUBLIC);
+
+        $this->template->hook->attach('template:layout:head', 'Pwa:head', [
+            'getPwaHeadData' => function (): array {
+                $host = $this->request->getServerVariable('HTTP_HOST');
+                $scheme = $this->request->isHTTPS() ? 'https' : 'http';
+                $origin = $host === '' ? '' : $scheme.'://'.$host;
+
+                return [
+                    'colors' => $this->container['pwaThemeColors']->colors(),
+                    'workerUrl' => $origin.$this->helper->url->to('PwaController', 'worker', ['plugin' => 'Pwa'], absolute: $origin === ''),
+                ];
+            },
+        ]);
+        $this->hook->on('template:layout:js', ['template' => 'plugins/Pwa/Assets/register.js']);
     }
 
     public function getPluginName(): string
