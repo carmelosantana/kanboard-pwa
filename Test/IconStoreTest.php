@@ -88,4 +88,26 @@ class IconStoreTest extends Base
         $this->assertSame([], glob($this->directory.'/pwa/*'));
         $this->assertSame('', $this->container['configModel']->get('pwa_icon_version'));
     }
+
+    public function testFlattensTheAppleTouchIconAtFullSizeAndPreservesStandardIconAlpha(): void
+    {
+        $original = imagecreatetruecolor(600, 600);
+        imagealphablending($original, false);
+        imagesavealpha($original, true);
+        imagefill($original, 0, 0, 0xff0000);
+        $transparent = imagecolorallocatealpha($original, 0, 0, 0, 127);
+        imagefilledrectangle($original, 0, 0, 59, 59, $transparent);
+        $path = $this->directory.'/upload';
+        $this->assertTrue(imagepng($original, $path));
+
+        $this->container['pwaIconStore']->save($path);
+
+        $touchIcon = imagecreatefrompng($this->directory.'/pwa/apple-touch-icon-180.png');
+        $this->assertSame(0x080f17, imagecolorat($touchIcon, 0, 0));
+        $this->assertSame(0xff0000, imagecolorat($touchIcon, 0, 90));
+
+        $standardIcon = imagecreatefrompng($this->directory.'/pwa/icon-192.png');
+        $corner = imagecolorsforindex($standardIcon, imagecolorat($standardIcon, 0, 0));
+        $this->assertSame(127, $corner['alpha']);
+    }
 }

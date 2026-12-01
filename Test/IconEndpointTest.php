@@ -18,7 +18,7 @@ class IconEndpointTest extends Base
         $storage->expects($this->once())->method('get')->with('pwa/icon-192.png')->willReturn($png);
         $this->container['objectStorage'] = $storage;
 
-        [$status, $headers, $body] = $this->requestIcon(['name' => 'icon-192']);
+        [$status, $headers, $body] = $this->requestIcon(['name' => 'icon-192', 'v' => '123456abcdef']);
 
         $this->assertSame(200, $status);
         $this->assertSame('image/png', $headers['Content-Type']);
@@ -29,11 +29,13 @@ class IconEndpointTest extends Base
 
     public static function unavailableIcons(): iterable
     {
-        yield 'path' => [['name' => '../../config'], '123456abcdef'];
-        yield 'unknown size' => [['name' => 'icon-193'], '123456abcdef'];
-        yield 'unknown prefix' => [['name' => 'apple-touch-icon-192'], '123456abcdef'];
-        yield 'array parameter' => [['name' => ['icon-192']], '123456abcdef'];
-        yield 'default icon' => [['name' => 'icon-192'], ''];
+        yield 'path' => [['name' => '../../config', 'v' => '123456abcdef'], '123456abcdef'];
+        yield 'unknown size' => [['name' => 'icon-193', 'v' => '123456abcdef'], '123456abcdef'];
+        yield 'unknown prefix' => [['name' => 'apple-touch-icon-192', 'v' => '123456abcdef'], '123456abcdef'];
+        yield 'array parameter' => [['name' => ['icon-192'], 'v' => '123456abcdef'], '123456abcdef'];
+        yield 'default icon' => [['name' => 'icon-192', 'v' => '123456abcdef'], ''];
+        yield 'missing version' => [['name' => 'icon-192'], '123456abcdef'];
+        yield 'empty version' => [['name' => 'icon-192', 'v' => ''], '123456abcdef'];
         yield 'stale version' => [['name' => 'icon-192', 'v' => 'old'], '123456abcdef'];
     }
 

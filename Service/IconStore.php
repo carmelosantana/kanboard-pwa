@@ -38,7 +38,10 @@ final class IconStore
         $dark = hexdec(substr($this->container['pwaThemeColors']->colors()['dark'], 1));
         $icons = [];
         foreach (self::SIZES as $name => $size) {
-            $icons[$name] = $this->renderPng($source, $size, str_starts_with($name, 'maskable-') ? $dark : null);
+            $maskable = str_starts_with($name, 'maskable-');
+            $imageSize = $maskable ? (int) round($size * 0.8) : $size;
+            $background = $maskable || $name === 'apple-touch-icon-180' ? $dark : null;
+            $icons[$name] = $this->renderPng($source, $size, $imageSize, $background);
         }
 
         $this->withWriteLock(function () use ($icons): void {
@@ -97,13 +100,13 @@ final class IconStore
 
     public function read(string $name, string $requestedVersion): ?string
     {
-        if (!isset(self::SIZES[$name])) {
+        if (!isset(self::SIZES[$name]) || $requestedVersion === '') {
             return null;
         }
 
         $config = $this->container['configModel'];
         $version = $config->getOption(self::VERSION_KEY);
-        if ($version === '' || ($requestedVersion !== '' && $requestedVersion !== $version)) {
+        if ($requestedVersion !== $version) {
             return null;
         }
 
@@ -149,18 +152,15 @@ final class IconStore
         return 'pwa/'.$name.'.png';
     }
 
-    private function renderPng(GdImage $source, int $size, ?int $background): string
+    private function renderPng(GdImage $source, int $size, int $imageSize, ?int $background): string
     {
         $canvas = imagecreatetruecolor($size, $size);
-        $imageSize = $size;
-        $inset = 0;
+        $inset = intdiv($size - $imageSize, 2);
         if ($background === null) {
             imagealphablending($canvas, false);
             imagesavealpha($canvas, true);
         } else {
             imagefill($canvas, 0, 0, $background);
-            $imageSize = (int) round($size * 0.8);
-            $inset = intdiv($size - $imageSize, 2);
         }
         imagecopyresampled($canvas, $source, $inset, $inset, 0, 0, $imageSize, $imageSize, imagesx($source), imagesy($source));
 
