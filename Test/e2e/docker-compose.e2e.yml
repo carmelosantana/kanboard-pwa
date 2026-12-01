@@ -1,0 +1,43 @@
+# Throwaway stack for the Pwa live check (kanboard:e2e). Stock Kanboard, Harbor + Pwa mounted read-only,
+# fresh named volumes, no Caddy route and no web-server config for the worker.
+#   root install:          http://localhost:8086/          (nginx, the image's own server)
+#   subdirectory install:  http://localhost:8087/kanboard/ (php -S, no URL rewriting, Kanboard symlinked under /srv/kanboard)
+# Paths assume the harness layout: this repo at kanboard-plugins/Pwa, Harbor at kanboard-plugins/Harbor.
+#   docker compose -f Test/e2e/docker-compose.e2e.yml up -d
+#   docker compose -f Test/e2e/docker-compose.e2e.yml down -v   # when done
+name: kb-e2e-pwa
+
+x-kanboard: &kanboard
+  image: kanboard/kanboard:latest
+  network_mode: bridge
+  tmpfs:
+    - /var/www/app/plugins:mode=0777
+
+services:
+  root:
+    <<: *kanboard
+    container_name: kb-e2e-pwa
+    ports:
+      - "127.0.0.1:8086:80"
+    entrypoint: ["/bin/bash", "/usr/local/bin/entrypoint-dev.sh"]
+    volumes:
+      - ../../../testing/entrypoint-dev.sh:/usr/local/bin/entrypoint-dev.sh:ro
+      - kb-e2e-pwa-data:/var/www/app/data
+      - ../..:/var/www/app/plugins/Pwa:ro
+      - ../../../Harbor:/var/www/app/plugins/Harbor:ro
+
+  subdir:
+    <<: *kanboard
+    container_name: kb-e2e-pwa-subdir
+    ports:
+      - "127.0.0.1:8087:80"
+    # The image's config.php turns URL rewriting on for its nginx; php -S has no rewrites, so turn it off.
+    entrypoint: ["/bin/sh", "-c", "sed -i \"s/'ENABLE_URL_REWRITE', true/'ENABLE_URL_REWRITE', false/\" /var/www/app/config.php && mkdir -p /srv && ln -sfn /var/www/app /srv/kanboard && exec php -S 0.0.0.0:80 -t /srv"]
+    volumes:
+      - kb-e2e-pwa-subdir-data:/var/www/app/data
+      - ../..:/var/www/app/plugins/Pwa:ro
+      - ../../../Harbor:/var/www/app/plugins/Harbor:ro
+
+volumes:
+  kb-e2e-pwa-data:
+  kb-e2e-pwa-subdir-data:
