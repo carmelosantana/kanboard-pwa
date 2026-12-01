@@ -261,11 +261,13 @@ async function webkitRun() {
             await page.click('[data-slot="tab"][data-tab="me"]');
             const item = page.locator('#harbor-phone-me [data-pwa-install]');
             await item.waitFor({ state: "visible" });
+            await page.evaluate(() => Promise.all(document.getAnimations().map(a => a.finished)));
             assert.match(await item.textContent(), /Install app/);
             await shot(page, `webkit-me-sheet-${mode}`);
             await item.locator("a").click();
             const howTo = page.locator("#pwa-ios-howto");
             await howTo.waitFor({ state: "visible" });
+            await page.evaluate(() => Promise.all(document.getAnimations().map(a => a.finished)));
             assert.deepEqual((await howTo.locator("ol li").allTextContents()).map(t => t.trim()), IOS_STEPS);
             assert.match(await howTo.locator("h2").textContent(), /Install on iPhone/);
             if (mode === "light") await shot(page, "webkit-ios-howto-light");
@@ -314,8 +316,14 @@ async function standaloneRun() {
     const project = await rpc(ROOT, "createProject", { name: "Links Demo" });
     const task = await rpc(ROOT, "createTask", { title: "Has a link", project_id: project, description: "[Outside](https://example.test/page)" });
     await login(page, ROOT);
-    const cdp = await ctx.newCDPSession(page);
-    await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "display-mode", value: "standalone" }] });
+    // Chromium's CDP media emulation has no display-mode feature, so report standalone to the page the way an
+    // installed app would, before register.js reads it.
+    await ctx.addInitScript(() => {
+        const original = window.matchMedia.bind(window);
+        window.matchMedia = query => /display-mode:\s*standalone/.test(query)
+            ? { matches: true, media: query, addEventListener() {}, removeEventListener() {} }
+            : original(query);
+    });
     const url = ROOT + `?controller=TaskViewController&action=show&task_id=${task}&project_id=${project}`;
     await page.goto(url);
     assert.ok(await page.evaluate(() => matchMedia("(display-mode: standalone)").matches), "standalone emulated");
@@ -359,6 +367,8 @@ async function iconRun() {
     assert.match(touch, /name=apple-touch-icon-180&v=/, "apple-touch-icon via the endpoint");
     assert.deepEqual(await fetchPng(page.request, new URL(touch, ROOT).href), [180, 180]);
     pass("icons: custom 600×600 PNG", `${manifest.icons.length} manifest icons + apple-touch-icon served at their sizes`);
+    await page.goto(settings);
+    await setUserTheme(page, "light");
     await page.goto(settings);
     await shot(page, "settings-custom-icon-desktop-light");
 
