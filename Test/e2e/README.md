@@ -55,7 +55,7 @@ PASS root: viewport ["width=device-width, initial-scale=1, viewport-fit=cover"]
 PASS root: cache 18 entries, offline page + static assets only
 PASS root: offline Kanboard You're offline Retry
 PASS shot offline-desktop-light.webp 4 KB
-PASS root: logout 18 entries before, 4 after (precache + login page assets)
+PASS root: logout 18 entries before, 3 after (precache + login page assets)
 PASS root: offline after logout Kanboard You're offline Retry
 PASS subdir: installable Page.getInstallabilityErrors = []
 PASS subdir: worker {"scope":"http://localhost:8087/kanboard/","script":"http://localhost:8087/kanboard/?controller=PwaController&action=worker&plugin=Pwa","controlled":true}
