@@ -23,8 +23,9 @@ safaridriver logs are uploaded as the `ios-sim` artifact.
 - Each run takes about 10 to 15 minutes.
 - Standing chore: Xcode and simulator image updates on GitHub's runners can break the lane, and the boot step picks the newest iPhone runtime each time.
 
-**First green run:** [46578376974](https://github.com/carmelosantana/kanboard-pwa/actions/runs/46578376974),
-2026-12-01, on `macos-15-arm64`, an iPhone SE (3rd generation) simulator, about 5 minutes:
+**Last green run:** [46579410582](https://github.com/carmelosantana/kanboard-pwa/actions/runs/46579410582),
+2026-12-01, `p3-ios` 6bac506, on an iPhone 16 Plus simulator. The first green run,
+[46578376974](https://github.com/carmelosantana/kanboard-pwa/actions/runs/46578376974), used an iPhone SE.
 
 ```
 PASS login Remember Me cookie is persistent
