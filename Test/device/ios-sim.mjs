@@ -116,13 +116,27 @@ async function run() {
             document.querySelector('.form-login input[name="remember_me"]').checked = true;
             return true;
         }, password);
-        // safaridriver's element click does not submit forms on iOS Simulator; submit in the page instead.
-        await inPage(() => {
+        // Neither safaridriver's element click nor requestSubmit() posted the form on the iOS Simulator (runs
+        // 46573368985 and 46574342447: no POST reached PHP). form.submit() skips submit events and validation.
+        const before = await inPage(() => {
+            window.__pwaViolations = [];
+            document.addEventListener("securitypolicyviolation", event =>
+                window.__pwaViolations.push(`${event.violatedDirective} ${event.blockedURI}`));
             const form = document.querySelector(".form-login");
-            setTimeout(() => form.requestSubmit(form.querySelector('button[type="submit"]')), 0);
-            return true;
+            if (!form) throw new Error("no .form-login on the page");
+            setTimeout(() => HTMLFormElement.prototype.submit.call(form), 50);
+            return { url: location.href, action: form.action, method: form.method };
         });
-        await assertDashboard();
+        try {
+            await assertDashboard();
+        } catch (error) {
+            const after = await inPage(() => ({
+                url: location.href,
+                readyState: document.readyState,
+                violations: window.__pwaViolations ?? "page changed",
+            })).catch(e => ({ error: e.message }));
+            throw new Error(`${error.message}; before ${JSON.stringify(before)}; after ${JSON.stringify(after)}`);
+        }
         const cookie = await driver.getCookie("KB_RM");
         assert.ok(cookie.expiry > Date.now() / 1000, "Remember Me cookie has a future expiry");
         return { detail: "Remember Me cookie is persistent" };
