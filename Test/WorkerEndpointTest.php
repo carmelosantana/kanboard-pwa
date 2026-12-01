@@ -24,8 +24,10 @@ class WorkerEndpointTest extends Base
 
         $response = $this->getMockBuilder(Response::class)
             ->setConstructorArgs([$this->container])
-            ->onlyMethods(['send', 'redirect'])
+            ->onlyMethods(['send', 'redirect', 'withSecurityHeaders'])
             ->getMock();
+        // Kanboard's middleware also adds nosniff. Verify that the worker sets it itself.
+        $response->method('withSecurityHeaders')->willReturnSelf();
         $response->expects($this->once())->method('send');
         $response->expects($this->never())->method('redirect');
         $this->container['response'] = $response;
@@ -37,6 +39,7 @@ class WorkerEndpointTest extends Base
         $headers = array_change_key_case((new ReflectionProperty(Response::class, 'httpHeaders'))->getValue($response));
         $this->assertSame('text/javascript; charset=utf-8', $headers['content-type']);
         $this->assertSame('no-cache', $headers['cache-control']);
+        $this->assertSame('nosniff', $headers['x-content-type-options'] ?? null);
         $this->assertArrayNotHasKey('service-worker-allowed', $headers);
 
         $body = (new ReflectionProperty(Response::class, 'httpBody'))->getValue($response);

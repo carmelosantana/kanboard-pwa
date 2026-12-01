@@ -34,6 +34,10 @@ final class IconStore
         if ($source === false) {
             throw new InvalidArgumentException('Upload a PNG or JPEG image.');
         }
+        if ($info[2] === IMAGETYPE_JPEG) {
+            $prefix = @file_get_contents($path, false, null, 0, 65536);
+            $source = $this->orientJpeg($source, $this->jpegOrientation($prefix ?: ''));
+        }
 
         $dark = hexdec(substr($this->container['pwaThemeColors']->colors()['dark'], 1));
         $icons = [];
@@ -150,6 +154,105 @@ final class IconStore
     private function key(string $name): string
     {
         return 'pwa/'.$name.'.png';
+    }
+
+    private function jpegOrientation(string $bytes): int
+    {
+        if (!str_starts_with($bytes, "\xff\xd8")) {
+            return 1;
+        }
+
+        $length = strlen($bytes);
+        $offset = 2;
+        while ($offset < $length && $bytes[$offset] === "\xff") {
+            // A marker may be preceded by extra 0xff fill bytes.
+            $offset += strspn($bytes, "\xff", $offset);
+            if ($offset === $length) {
+                break;
+            }
+            $marker = ord($bytes[$offset++]);
+            if ($marker === 0xda || $marker === 0xd9 || $marker === 0 || $marker === 0xd8) {
+                break;
+            }
+            if ($marker === 0x01 || ($marker >= 0xd0 && $marker <= 0xd7)) {
+                continue;
+            }
+            if ($offset + 2 > $length) {
+                break;
+            }
+
+            $segmentLength = unpack('n', $bytes, $offset)[1];
+            if ($segmentLength < 2 || $offset + $segmentLength > $length) {
+                break;
+            }
+            if ($marker === 0xe1 && $segmentLength >= 8 && substr($bytes, $offset + 2, 6) === "Exif\0\0") {
+                return $this->tiffOrientation(substr($bytes, $offset + 8, $segmentLength - 8));
+            }
+            $offset += $segmentLength;
+        }
+
+        return 1;
+    }
+
+    private function tiffOrientation(string $tiff): int
+    {
+        $length = strlen($tiff);
+        $byteOrder = substr($tiff, 0, 2);
+        if ($length < 8 || ($byteOrder !== 'II' && $byteOrder !== 'MM')) {
+            return 1;
+        }
+
+        [$short, $long] = $byteOrder === 'II' ? ['v', 'V'] : ['n', 'N'];
+        $header = unpack("{$short}magic/{$long}ifdOffset", $tiff, 2);
+        $offset = $header['ifdOffset'];
+        if ($header['magic'] !== 42 || $offset < 8 || $offset > $length - 6) {
+            return 1;
+        }
+
+        $entries = unpack($short, $tiff, $offset)[1];
+        $offset += 2;
+        // Each IFD entry is 12 bytes and the directory ends with a 4-byte pointer.
+        if ($entries > intdiv($length - $offset - 4, 12)) {
+            return 1;
+        }
+
+        for ($i = 0; $i < $entries; ++$i, $offset += 12) {
+            $entry = unpack("{$short}tag/{$short}type/{$long}count/{$short}value", $tiff, $offset);
+            if ($entry['tag'] !== 0x0112) {
+                continue;
+            }
+
+            $value = $entry['value'];
+            return $entry['type'] === 3 && $entry['count'] === 1 && $value >= 1 && $value <= 8 ? $value : 1;
+        }
+
+        return 1;
+    }
+
+    private function orientJpeg(GdImage $image, int $orientation): GdImage
+    {
+        if (in_array($orientation, [2, 5, 7], true)) {
+            imageflip($image, IMG_FLIP_HORIZONTAL);
+        } elseif ($orientation === 4) {
+            imageflip($image, IMG_FLIP_VERTICAL);
+        }
+
+        $angle = match ($orientation) {
+            3 => 180,
+            5, 8 => 90,
+            6, 7 => -90,
+            default => 0,
+        };
+        if ($angle === 0) {
+            return $image;
+        }
+
+        $rotated = imagerotate($image, $angle, 0);
+        if ($rotated === false) {
+            throw new RuntimeException('Unable to rotate the Pwa icon.');
+        }
+
+        return $rotated;
     }
 
     private function renderPng(GdImage $source, int $size, int $imageSize, ?int $background): string

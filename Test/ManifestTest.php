@@ -76,6 +76,33 @@ class ManifestTest extends Base
 
     public function testServesManifestToAnonymousRequest(): void
     {
+        $response = $this->requestManifest();
+
+        $this->assertSame(200, (new ReflectionProperty(Response::class, 'httpStatusCode'))->getValue($response));
+        $headers = (new ReflectionProperty(Response::class, 'httpHeaders'))->getValue($response);
+        $this->assertSame('application/manifest+json', $headers['Content-Type']);
+        $this->assertSame('no-cache', $headers['Cache-Control']);
+        $this->assertSame('nosniff', $headers['X-Content-Type-Options']);
+        $manifest = (new ManifestBuilder($this->container))->build('/kanboard/');
+        $this->assertSame(
+            json_encode($manifest, JSON_UNESCAPED_SLASHES),
+            (new ReflectionProperty(Response::class, 'httpBody'))->getValue($response)
+        );
+    }
+
+    public function testRejectsAnInvalidUtf8AppName(): void
+    {
+        $this->assertTrue($this->container['configModel']->save(['pwa_app_name' => "\xB1\x31"]));
+        $response = $this->requestManifest();
+
+        $this->assertSame(500, (new ReflectionProperty(Response::class, 'httpStatusCode'))->getValue($response));
+        $headers = (new ReflectionProperty(Response::class, 'httpHeaders'))->getValue($response);
+        $this->assertSame('no-store', $headers['Cache-Control']);
+        $this->assertSame('', (new ReflectionProperty(Response::class, 'httpBody'))->getValue($response));
+    }
+
+    private function requestManifest(): Response
+    {
         $query = ['controller' => 'PwaController', 'action' => 'manifest', 'plugin' => 'Pwa'];
         $this->container['request'] = new Request($this->container, [
             'PHP_SELF' => '/kanboard/index.php',
@@ -96,15 +123,6 @@ class ManifestTest extends Base
         $this->container['router']->dispatch();
         (new Runner($this->container))->execute();
 
-        $this->assertSame(200, (new ReflectionProperty(Response::class, 'httpStatusCode'))->getValue($response));
-        $headers = (new ReflectionProperty(Response::class, 'httpHeaders'))->getValue($response);
-        $this->assertSame('application/manifest+json', $headers['Content-Type']);
-        $this->assertSame('no-cache', $headers['Cache-Control']);
-        $this->assertSame('nosniff', $headers['X-Content-Type-Options']);
-        $manifest = (new ManifestBuilder($this->container))->build('/kanboard/');
-        $this->assertSame(
-            json_encode($manifest, JSON_UNESCAPED_SLASHES),
-            (new ReflectionProperty(Response::class, 'httpBody'))->getValue($response)
-        );
+        return $response;
     }
 }

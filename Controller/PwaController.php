@@ -2,6 +2,7 @@
 
 namespace Kanboard\Plugin\Pwa\Controller;
 
+use JsonException;
 use Kanboard\Controller\BaseController;
 use Kanboard\Plugin\Pwa\Plugin;
 
@@ -19,6 +20,7 @@ class PwaController extends BaseController
         $this->response
             ->withContentType('text/javascript; charset=utf-8')
             ->withHeader('Cache-Control', 'no-cache')
+            ->withHeader('X-Content-Type-Options', 'nosniff')
             ->withBody($script)
             ->send();
     }
@@ -26,12 +28,22 @@ class PwaController extends BaseController
     public function manifest(): void
     {
         $manifest = $this->container['pwaManifestBuilder']->build((string) $this->helper->url->dir());
+        try {
+            $body = json_encode($manifest, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            $this->response
+                ->withStatusCode(500)
+                ->withHeader('Cache-Control', 'no-store')
+                ->withBody('')
+                ->send();
+            return;
+        }
 
         $this->response
             ->withContentType('application/manifest+json')
             ->withHeader('Cache-Control', 'no-cache')
             ->withHeader('X-Content-Type-Options', 'nosniff')
-            ->withBody(json_encode($manifest, JSON_UNESCAPED_SLASHES))
+            ->withBody($body)
             ->send();
     }
 

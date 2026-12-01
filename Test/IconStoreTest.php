@@ -1,6 +1,7 @@
 <?php
 
 use Kanboard\Core\ObjectStorage\FileStorage;
+use Kanboard\Core\ObjectStorage\ObjectStorageException;
 use Kanboard\Plugin\Pwa\Plugin;
 use KanboardTests\units\Base;
 
@@ -87,6 +88,75 @@ class IconStoreTest extends Base
         $store->remove();
         $this->assertSame([], glob($this->directory.'/pwa/*'));
         $this->assertSame('', $this->container['configModel']->get('pwa_icon_version'));
+    }
+
+    public static function jpegOrientations(): iterable
+    {
+        $little = static fn (int $orientation): string =>
+            'II'.pack('vVvvvVvvV', 42, 8, 1, 0x0112, 3, 1, $orientation, 0, 0);
+        $big = static fn (int $orientation): string =>
+            'MM'.pack('nNnnnNnnN', 42, 8, 1, 0x0112, 3, 1, $orientation, 0, 0);
+
+        yield 'no EXIF' => [null, [128, 256], [256, 48]];
+        yield 'invalid IFD offset' => ['II'.pack('vV', 42, 0xffffffff), [128, 256], [256, 48]];
+        yield 'horizontal flip' => [$little(2), [384, 256], [256, 48]];
+        yield '180 degrees' => [$little(3), [384, 256], [256, 464]];
+        yield 'vertical flip' => [$little(4), [128, 256], [256, 464]];
+        yield 'transpose' => [$little(5), [256, 128], [48, 256]];
+        yield 'clockwise, little endian' => [$little(6), [256, 128], [464, 256]];
+        yield 'clockwise, big endian' => [$big(6), [256, 128], [464, 256]];
+        yield 'transverse' => [$little(7), [256, 384], [464, 256]];
+        yield 'counterclockwise' => [$little(8), [256, 384], [48, 256]];
+    }
+
+    /** @dataProvider jpegOrientations */
+    public function testAppliesJpegOrientation(?string $tiff, array $redPoint, array $bluePoint): void
+    {
+        $original = imagecreatetruecolor(600, 600);
+        imagefilledrectangle($original, 0, 100, 299, 499, 0xff0000);
+        imagefilledrectangle($original, 0, 0, 599, 99, 0x0000ff);
+        $path = $this->directory.'/upload';
+        $this->assertTrue(imagejpeg($original, $path));
+        if ($tiff !== null) {
+            $jpeg = file_get_contents($path);
+            $exif = "Exif\0\0".$tiff;
+            $app1 = "\xff\xe1".pack('n', strlen($exif) + 2).$exif;
+            file_put_contents($path, substr_replace($jpeg, $app1, 2, 0));
+        }
+
+        $this->container['pwaIconStore']->save($path);
+
+        $icon = imagecreatefrompng($this->directory.'/pwa/icon-512.png');
+        $red = imagecolorsforindex($icon, imagecolorat($icon, ...$redPoint));
+        $blue = imagecolorsforindex($icon, imagecolorat($icon, ...$bluePoint));
+        // JPEG compression can shift the channel values slightly.
+        $this->assertGreaterThan(240, $red['red']);
+        $this->assertGreaterThan(240, $blue['blue']);
+    }
+
+    public function testClearsIconVersionWhenAReplacementWriteThrows(): void
+    {
+        $this->assertTrue($this->container['configModel']->save(['pwa_icon_version' => '123456abcdef']));
+        $this->container['objectStorage'] = new class($this->directory) extends FileStorage {
+            public function put($key, &$blob)
+            {
+                if ($key === 'pwa/icon-512.png') {
+                    throw new ObjectStorageException('Test icon write failure');
+                }
+
+                return parent::put($key, $blob);
+            }
+        };
+        $path = $this->directory.'/upload';
+        $this->assertTrue(imagepng(imagecreatetruecolor(16, 16), $path));
+
+        $this->expectException(ObjectStorageException::class);
+        $this->expectExceptionMessage('Test icon write failure');
+        try {
+            $this->container['pwaIconStore']->save($path);
+        } finally {
+            $this->assertSame('', $this->container['configModel']->getOption('pwa_icon_version'));
+        }
     }
 
     public function testFlattensTheAppleTouchIconAtFullSizeAndPreservesStandardIconAlpha(): void
