@@ -1,0 +1,96 @@
+# iOS Simulator lane: Mobile Safari on an iPhone simulator against stock Kanboard v1.2.47 with Harbor and Pwa.
+# Runs on demand and on release tags only, to keep macOS minutes bounded. See Test/device/README.md.
+name: ios-simulator
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  ios-safari:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      KB_DIR: ${{ github.workspace }}/kanboard
+      KB_URL: http://localhost:8080/
+      KB_PASSWORD_FILE: ${{ github.workspace }}/admin-password
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: Pwa
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: kanboard/kanboard
+          ref: b57deb7082797b791a3fa39dbcdc5e5c2b14b541 # v1.2.47
+          path: kanboard
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: carmelosantana/kanboard-harbor
+          ref: 2e6f4eda83aabaa5e00238a1e1578e6f61036566 # v2.5.0
+          path: Harbor
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.4'
+          extensions: gd, pdo_sqlite, mbstring
+          tools: none
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+
+      - name: Install Harbor and Pwa into Kanboard
+        run: |
+          cp -R Harbor "$KB_DIR/plugins/Harbor"
+          rsync -a --exclude .git --exclude Test Pwa/ "$KB_DIR/plugins/Pwa/"
+
+      - name: Start Kanboard and replace the default admin password
+        run: |
+          cd "$KB_DIR"
+          nohup php -S localhost:8080 > "$RUNNER_TEMP/php.log" 2>&1 &
+          for _ in $(seq 1 30); do curl -s -o /dev/null "$KB_URL" && break; sleep 1; done
+          curl -s -o /dev/null "$KB_URL?controller=AuthController&action=login"
+          (umask 077 && head -c 64 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24 > "$KB_PASSWORD_FILE")
+          php -r '
+            $db = new PDO("sqlite:data/db.sqlite");
+            $hash = password_hash(trim(file_get_contents(getenv("KB_PASSWORD_FILE"))), PASSWORD_BCRYPT);
+            $db->prepare("UPDATE users SET password = ? WHERE username = ?")->execute([$hash, "admin"]);'
+
+      - name: Boot the newest iPhone simulator
+        run: |
+          udid="$(xcrun simctl list devices available -j | jq -r '
+            [.devices | to_entries[] | select(.key | test("iOS")) | .key as $rt | .value[]
+              | select(.name | startswith("iPhone")) | {rt: $rt, udid}]
+            | sort_by(.rt) | last | .udid')"
+          test -n "$udid" && test "$udid" != null
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          echo "SIM_UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl list devices | grep "$udid"
+
+      - name: Start safaridriver
+        run: |
+          sudo safaridriver --enable
+          nohup safaridriver -p 4444 > "$RUNNER_TEMP/safaridriver.log" 2>&1 &
+          for _ in $(seq 1 20); do curl -s -o /dev/null http://localhost:4444/status && break; sleep 1; done
+
+      - name: Run the Safari lane
+        env:
+          KB_STOP_CMD: pkill -f "php -S localhost:8080"
+          KB_START_CMD: cd "${{ github.workspace }}/kanboard" && nohup php -S localhost:8080 >> "${{ runner.temp }}/php.log" 2>&1 &
+        run: |
+          mkdir -p Pwa/Test/device/shots/ios-sim
+          node Pwa/Test/device/ios-sim.mjs
+
+      - name: Upload screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-sim
+          path: |
+            Pwa/Test/device/shots/ios-sim/
+            ${{ runner.temp }}/php.log
+            ${{ runner.temp }}/safaridriver.log
+          if-no-files-found: warn
