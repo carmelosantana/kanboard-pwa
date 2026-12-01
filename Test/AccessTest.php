@@ -3,6 +3,7 @@
 use Kanboard\Core\Controller\Runner;
 use Kanboard\Core\Http\Request;
 use Kanboard\Core\Http\Response;
+use Kanboard\Core\ObjectStorage\ObjectStorageInterface;
 use Kanboard\Core\Security\AccessMap;
 use Kanboard\Core\Security\Role;
 use Kanboard\Core\Session\SessionManager;
@@ -11,7 +12,7 @@ use KanboardTests\units\Base;
 
 class AccessTest extends Base
 {
-    private const PUBLIC_ACTIONS = ['worker', 'manifest', 'offline'];
+    private const PUBLIC_ACTIONS = ['worker', 'manifest', 'offline', 'icon'];
 
     protected function setUp(): void
     {
@@ -72,6 +73,14 @@ class AccessTest extends Base
         };
 
         $query = ['controller' => 'PwaController', 'action' => $action, 'plugin' => 'Pwa'];
+        if ($action === 'icon') {
+            $query += ['name' => 'icon-192', 'v' => '123456abcdef'];
+            $this->assertTrue($this->container['configModel']->save(['pwa_icon_version' => $query['v']]));
+            $png = file_get_contents(__DIR__.'/../Assets/icons/icon-192.png');
+            $storage = $this->createStub(ObjectStorageInterface::class);
+            $storage->method('get')->willReturn($png);
+            $this->container['objectStorage'] = $storage;
+        }
         $this->container['request'] = new Request($this->container, [
             'PHP_SELF' => '/kanboard/index.php',
             'REQUEST_METHOD' => 'GET',
@@ -97,5 +106,8 @@ class AccessTest extends Base
         $this->assertNotEmpty($body);
         $this->assertStringNotContainsString($username, $body);
         $this->assertStringNotContainsString('csrf_token', $body);
+        if ($action === 'icon') {
+            $this->assertSame($png, $body);
+        }
     }
 }

@@ -4,6 +4,7 @@ namespace Kanboard\Plugin\Pwa;
 
 use Kanboard\Core\Plugin\Base;
 use Kanboard\Core\Security\Role;
+use Kanboard\Plugin\Pwa\Service\IconStore;
 use Kanboard\Plugin\Pwa\Service\ManifestBuilder;
 use Kanboard\Plugin\Pwa\Service\ThemeColors;
 
@@ -16,6 +17,9 @@ class Plugin extends Base
         $this->container['pwaThemeColors'] = static function ($container) {
             return new ThemeColors($container);
         };
+        $this->container['pwaIconStore'] = static function ($container) {
+            return new IconStore($container);
+        };
         $this->container['pwaManifestBuilder'] = static function ($container) {
             return new ManifestBuilder($container);
         };
@@ -23,6 +27,7 @@ class Plugin extends Base
         $this->applicationAccessMap->add('PwaController', 'manifest', Role::APP_PUBLIC);
         $this->applicationAccessMap->add('PwaController', 'worker', Role::APP_PUBLIC);
         $this->applicationAccessMap->add('PwaController', 'offline', Role::APP_PUBLIC);
+        $this->applicationAccessMap->add('PwaController', 'icon', Role::APP_PUBLIC);
         $this->applicationAccessMap->add('PwaSettingsController', ['show', 'save'], Role::APP_ADMIN);
 
         $this->hook->on('template:config:sidebar', ['template' => 'Pwa:config/sidebar']);
@@ -35,6 +40,7 @@ class Plugin extends Base
                 return [
                     'colors' => $this->container['pwaThemeColors']->colors(),
                     'workerUrl' => $this->helper->url->to('PwaController', 'worker', ['plugin' => 'Pwa']),
+                    'touchIconUrl' => $this->container['pwaIconStore']->url($this->helper->url->dir(), 'apple-touch-icon-180'),
                 ];
             },
         ]);

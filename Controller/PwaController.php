@@ -35,6 +35,27 @@ class PwaController extends BaseController
             ->send();
     }
 
+    public function icon(): void
+    {
+        $name = $this->request->getStringParam('name');
+        $version = $this->request->getStringParam('v');
+        $png = is_string($name) && is_string($version)
+            ? $this->container['pwaIconStore']->read($name, $version)
+            : null;
+
+        if ($png === null) {
+            $this->response->withStatusCode(404)->withHeader('Cache-Control', 'no-store')->send();
+            return;
+        }
+
+        $this->response
+            ->withContentType('image/png')
+            ->withHeader('X-Content-Type-Options', 'nosniff')
+            ->withHeader('Cache-Control', 'public, max-age=31536000, immutable')
+            ->withBody($png)
+            ->send();
+    }
+
     public function offline(): void
     {
         $this->response->withHeader('Cache-Control', 'no-cache')->html(

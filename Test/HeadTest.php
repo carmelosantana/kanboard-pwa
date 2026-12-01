@@ -66,6 +66,21 @@ class HeadTest extends Base
         $this->assertStringNotContainsString('evil.test', $html);
     }
 
+    public function testUsesVersionedCustomTouchIconUrl(): void
+    {
+        $this->container['request'] = new Request($this->container, [
+            'PHP_SELF' => '/kanboard/index.php',
+            'REQUEST_METHOD' => 'GET',
+        ], []);
+        $this->assertTrue($this->container['configModel']->save(['pwa_icon_version' => '123456abcdef']));
+        [, $head] = $this->renderHead();
+
+        $this->assertSame(
+            '/kanboard/?controller=PwaController&action=icon&plugin=Pwa&name=apple-touch-icon-180&v=123456abcdef',
+            $head->evaluate('string(//link[@rel="apple-touch-icon" and @sizes="180x180"]/@href)')
+        );
+    }
+
     private function renderHead(): array
     {
         $this->container['harborTheme'] = new class {

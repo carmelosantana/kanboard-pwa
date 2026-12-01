@@ -15,13 +15,13 @@ final class ManifestBuilder
         $base = rtrim($base, '/').'/';
         $name = $this->container['configModel']->get('pwa_app_name', 'Kanboard');
         $dark = $this->container['pwaThemeColors']->colors()['dark'];
-        $iconBase = $base.'plugins/Pwa/Assets/icons/';
+        $iconStore = $this->container['pwaIconStore'];
         $icons = [];
 
         foreach (['icon' => 'any', 'maskable' => 'maskable'] as $filename => $purpose) {
             foreach ([192, 512] as $size) {
                 $icons[] = [
-                    'src' => $iconBase.$filename.'-'.$size.'.png',
+                    'src' => $iconStore->url($base, $filename.'-'.$size),
                     'sizes' => $size.'x'.$size,
                     'type' => 'image/png',
                     'purpose' => $purpose,

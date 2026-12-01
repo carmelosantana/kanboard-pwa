@@ -60,6 +60,20 @@ class ManifestTest extends Base
         $this->assertSame('Kanboard', $manifest['short_name']);
     }
 
+    public function testUsesVersionedCustomIconUrls(): void
+    {
+        $this->assertTrue($this->container['configModel']->save(['pwa_icon_version' => '123456abcdef']));
+        $manifest = $this->container['pwaManifestBuilder']->build('/kanboard/');
+        $url = '/kanboard/?controller=PwaController&action=icon&plugin=Pwa&name=';
+
+        $this->assertSame([
+            $url.'icon-192&v=123456abcdef',
+            $url.'icon-512&v=123456abcdef',
+            $url.'maskable-192&v=123456abcdef',
+            $url.'maskable-512&v=123456abcdef',
+        ], array_column($manifest['icons'], 'src'));
+    }
+
     public function testServesManifestToAnonymousRequest(): void
     {
         $query = ['controller' => 'PwaController', 'action' => 'manifest', 'plugin' => 'Pwa'];
