@@ -65,11 +65,11 @@ jobs:
             $hash = password_hash(trim(file_get_contents(getenv("KB_PASSWORD_FILE"))), PASSWORD_BCRYPT);
             $db->prepare("UPDATE users SET password = ? WHERE username = ?")->execute([$hash, "admin"]);'
 
-      - name: Boot the newest iPhone simulator
+      - name: Boot the newest notched iPhone simulator (not an SE)
         run: |
           udid="$(xcrun simctl list devices available -j | jq -r '
             [.devices | to_entries[] | select(.key | test("iOS")) | .key as $rt | .value[]
-              | select(.name | startswith("iPhone")) | {rt: $rt, udid}]
+              | select((.name | startswith("iPhone")) and (.name | contains("SE") | not)) | {rt: $rt, udid}]
             | sort_by(.rt) | last | .udid')"
           test -n "$udid" && test "$udid" != null
           xcrun simctl boot "$udid"
