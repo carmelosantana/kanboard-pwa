@@ -29,7 +29,7 @@ class HeadTest extends Base
         $this->assertSame('default', $head->evaluate('string(//meta[@name="apple-mobile-web-app-status-bar-style"]/@content)'));
         $this->assertSame(
             '/kanboard/plugins/Pwa/Assets/icons/apple-touch-icon-180.png',
-            $head->evaluate('string(//link[@rel="apple-touch-icon" and @sizes="180x180"]/@href)')
+            $head->evaluate('string(//link[@rel="apple-touch-icon" and @sizes="180x180" and @data-pwa]/@href)')
         );
 
         $this->assertSame(
@@ -77,7 +77,7 @@ class HeadTest extends Base
 
         $this->assertSame(
             '/kanboard/?controller=PwaController&action=icon&plugin=Pwa&name=apple-touch-icon-180&v=123456abcdef',
-            $head->evaluate('string(//link[@rel="apple-touch-icon" and @sizes="180x180"]/@href)')
+            $head->evaluate('string(//link[@rel="apple-touch-icon" and @sizes="180x180" and @data-pwa]/@href)')
         );
     }
 

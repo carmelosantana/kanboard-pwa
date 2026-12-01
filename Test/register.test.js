@@ -122,20 +122,31 @@ function runRegistration({
     };
 }
 
-test("viewport leaves only the last viewport tag", () => {
+test("head cleanup keeps the last viewport and only Pwa's Apple touch icon", () => {
     const removed = new Set();
     const viewports = Array.from({ length: 3 }, () => ({
+        remove() { removed.add(this); },
+    }));
+    const touchIcons = [null, "72x72", "114x114", "144x144", "180x180"].map(sizes => ({
+        sizes,
+        pwa: sizes === "180x180",
         remove() { removed.add(this); },
     }));
     runAsset("viewport.js", {
         document: {
             querySelectorAll(selector) {
-                assert.match(selector, /^meta\[name=["']?viewport["']?\]$/);
-                return viewports;
+                if (selector === 'meta[name="viewport"]') {
+                    return viewports;
+                }
+                assert.match(selector, /^link\[rel="apple-touch-icon"\](?::not\(\[data-pwa\]\))?$/);
+                return selector.endsWith(":not([data-pwa])")
+                    ? touchIcons.filter(icon => !icon.pwa)
+                    : touchIcons;
             },
         },
     });
     assert.deepEqual(viewports.filter(tag => !removed.has(tag)), [viewports[2]]);
+    assert.deepEqual(touchIcons.filter(icon => !removed.has(icon)), [touchIcons[4]]);
 });
 
 test("skips registration in an insecure context", () => {
