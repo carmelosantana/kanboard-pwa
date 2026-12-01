@@ -1,0 +1,29 @@
+#pwa-ios-howto {
+    box-sizing: border-box;
+    width: min(32rem, calc(100% - 2rem));
+    max-height: calc(100% - 2rem);
+    overflow: auto;
+    padding: var(--space-6, 1.5rem);
+    border: 1px solid var(--border, #ddd);
+    border-radius: var(--radius-lg, .5rem);
+    background: var(--popover, #fff);
+    color: var(--popover-foreground, #333);
+}
+
+#pwa-ios-howto::backdrop {
+    background: var(--popup-backdrop, #0008);
+}
+
+#pwa-ios-howto ol {
+    padding-inline-start: 1.5rem;
+    margin: var(--space-4, 1rem) 0;
+}
+
+#pwa-ios-howto li + li {
+    margin-top: var(--space-2, .5rem);
+}
+
+#pwa-ios-howto form {
+    display: flex;
+    justify-content: flex-end;
+}

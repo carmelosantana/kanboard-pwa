@@ -46,6 +46,7 @@ class Plugin extends Base
         ]);
         $this->template->hook->attach('template:header:dropdown', 'Pwa:install/menu_item');
         $this->template->hook->attach('template:layout:bottom', 'Pwa:install/ios_howto');
+        $this->hook->on('template:layout:css', ['template' => 'plugins/Pwa/Assets/install.css']);
         $this->hook->on('template:layout:js', ['template' => 'plugins/Pwa/Assets/register.js']);
     }
 

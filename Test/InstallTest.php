@@ -46,6 +46,28 @@ class InstallTest extends Base
         ], $steps);
     }
 
+    public function testLayoutLoadsStylesScopedToIphoneDialog(): void
+    {
+        $this->assertContains(
+            ['template' => 'plugins/Pwa/Assets/install.css'],
+            $this->container['hook']->getListeners('template:layout:css')
+        );
+
+        $path = __DIR__.'/../Assets/install.css';
+        $this->assertFileExists($path);
+        $css = file_get_contents($path);
+        $this->assertMatchesRegularExpression(
+            '/(?:^|})\s*#pwa-ios-howto\s*\{[^}]*\bbackground:\s*var\(--popover\s*[,)]/',
+            $css
+        );
+        preg_match_all('/([^{}]+)\{[^{}]*\}/', $css, $rules);
+        foreach ($rules[1] as $selectors) {
+            foreach (explode(',', $selectors) as $selector) {
+                $this->assertMatchesRegularExpression('/^#pwa-ios-howto(?:$|::backdrop$|\s+[a-z])/', trim($selector));
+            }
+        }
+    }
+
     private function renderHook(string $hook): DOMXPath
     {
         $html = $this->container['template']->hook->render($hook);
