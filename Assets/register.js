@@ -49,6 +49,9 @@
             || link.hasAttribute("download")) {
             return;
         }
+        if (url.protocol !== "http:" && url.protocol !== "https:") {
+            return;
+        }
 
         const inScope = sameOrigin && url.pathname.startsWith(scope);
         if (!inScope || link.getAttribute("target")?.toLowerCase() === "_blank") {

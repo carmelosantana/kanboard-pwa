@@ -12,6 +12,33 @@ function runAsset(name, globals) {
     vm.runInNewContext(source, globals, { filename: name });
 }
 
+function makeInstallItem(hidden = true, display = "none") {
+    const item = {
+        hidden,
+        style: { display },
+        hasAttribute: name => name === "data-pwa-install",
+        cloneNode(deep) {
+            const clone = makeInstallItem(this.hidden, this.style.display);
+            if (!deep) {
+                delete clone.link;
+            }
+            return clone;
+        },
+    };
+    item.link = {
+        parentElement: item,
+        getAttribute: name => name === "href" ? "#pwa-ios-howto" : null,
+        hasAttribute: name => name === "href",
+        closest(selector) {
+            if (selector === "[data-pwa-install] a" && this.parentElement.hasAttribute("data-pwa-install")) {
+                return this;
+            }
+            return selector === "a[href]" ? this : null;
+        },
+    };
+    return item;
+}
+
 function runRegistration({
     secure = true,
     supported = true,
@@ -39,7 +66,7 @@ function runRegistration({
         }
         return prevented;
     };
-    const installItem = { hidden: true, style: { display: "none" } };
+    const installItem = makeInstallItem();
     let modalCalls = 0;
     const elements = new Map([
         ['meta[name="pwa-worker"]', { content: workerUrl }],
@@ -103,16 +130,8 @@ function runRegistration({
                 closest: selector => selector === "a[href]" ? link : null,
             }, options);
         },
-        clickInstall(item = installItem) {
-            const link = {
-                href: origin + scope + "#pwa-ios-howto",
-                getAttribute: name => name === "href" ? "#pwa-ios-howto" : null,
-                hasAttribute: name => name === "href",
-                parentElement: item,
-            };
-            return dispatch(documentHandlers, "click", {
-                closest: selector => ["[data-pwa-install] a", "a[href]"].includes(selector) ? link : null,
-            });
+        clickInstall(link = installItem.link) {
+            return dispatch(documentHandlers, "click", link);
         },
         beforeInstallPrompt() {
             const preventedOnDocument = dispatch(documentHandlers, "beforeinstallprompt", documentHandlers);
@@ -186,6 +205,16 @@ for (const [scenario, href, attributes, externalUrl] of standaloneLinks) {
 
         assert.equal(registration.click(href, attributes), externalUrl !== null);
         assert.deepEqual(registration.opened, externalUrl ? [[externalUrl, "_blank", "noopener"]] : []);
+    });
+}
+
+for (const href of ["mailto:a@b.test", "tel:+15555550100", "sms:+15555550100", "javascript:void(0)", "blob:https://kb.test/id"]) {
+    test(`leaves ${href} to the browser in standalone mode`, () => {
+        const registration = runRegistration({ displayStandalone: true });
+
+        assert.equal(registration.click(href), false);
+        assert.equal(registration.click(href, { target: "_blank" }), false);
+        assert.deepEqual(registration.opened, []);
     });
 }
 
@@ -271,9 +300,11 @@ test("leaves Android's beforeinstallprompt event alone", () => {
 
 test("delegates install clicks from a cloned menu item", () => {
     const registration = runRegistration({ userAgent: "Mozilla/5.0 (iPhone)" });
-    const clone = { hidden: registration.installItem.hidden };
+    const clone = registration.installItem.cloneNode(true);
 
     assert.equal(clone.hidden, false);
-    assert.equal(registration.clickInstall(clone), true);
+    assert.notEqual(clone.link, registration.installItem.link);
+    assert.equal(clone.link.parentElement, clone);
+    assert.equal(registration.clickInstall(clone.link), true);
     assert.equal(registration.modalCalls, 1);
 });
