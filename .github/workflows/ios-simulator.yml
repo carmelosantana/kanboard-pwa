@@ -76,6 +76,14 @@ jobs:
           xcrun simctl bootstatus "$udid" -b
           echo "SIM_UDID=$udid" >> "$GITHUB_ENV"
           xcrun simctl list devices | grep "$udid"
+          # Settings → Safari → Advanced → Remote Automation and Web Inspector are off on a fresh simulator, and
+          # safaridriver cannot find Safari without them.
+          for domain in com.apple.WebInspector com.apple.mobilesafari; do
+            xcrun simctl spawn "$udid" defaults write "$domain" RemoteAutomationEnabled -bool true
+            xcrun simctl spawn "$udid" defaults write "$domain" WebInspectorEnabled -bool true
+          done
+          xcrun simctl launch "$udid" com.apple.mobilesafari
+          sleep 10
 
       - name: Start safaridriver
         run: |
