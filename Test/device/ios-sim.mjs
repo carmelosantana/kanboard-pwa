@@ -118,12 +118,14 @@ async function run() {
         }, password);
         // Neither safaridriver's element click nor requestSubmit() posted the form on the iOS Simulator (runs
         // 46573368985 and 46574342447: no POST reached PHP). form.submit() skips submit events and validation.
+        // The earlier attempts also targeted .form-login, which is Harbor's wrapping <section>, not the <form>.
         const before = await inPage(() => {
             window.__pwaViolations = [];
             document.addEventListener("securitypolicyviolation", event =>
                 window.__pwaViolations.push(`${event.violatedDirective} ${event.blockedURI}`));
-            const form = document.querySelector(".form-login");
-            if (!form) throw new Error("no .form-login on the page");
+            // Harbor wraps the login form in <section class="form-login">; the form is inside it.
+            const form = document.querySelector(".form-login form");
+            if (!form) throw new Error("no form inside .form-login");
             setTimeout(() => HTMLFormElement.prototype.submit.call(form), 50);
             return { url: location.href, action: form.action, method: form.method };
         });
