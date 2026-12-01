@@ -60,6 +60,16 @@ function serverCommand(command) {
     execSync(command, { stdio: "ignore", timeout: 20_000 });
 }
 
+// A user tap, dispatched in the page: safaridriver's element click is unreliable on iOS Simulator.
+async function tap(selector) {
+    await inPage(selector => {
+        const element = document.querySelector(selector);
+        if (!element) throw new Error(`No element for ${selector}`);
+        element.click();
+        return true;
+    }, selector);
+}
+
 async function screenshot(name) {
     const png = await driver.screenshot();
     await writeFile(new URL(name + ".png", shots), Buffer.from(png, "base64"));
@@ -100,14 +110,18 @@ async function run() {
 
     await step("login", async () => {
         await driver.navigate(route(base, "AuthController", "login"));
-        const submit = await driver.findCss('.form-login button[type="submit"]');
         await inPage(password => {
             document.querySelector('.form-login input[name="username"]').value = "admin";
             document.querySelector('.form-login input[name="password"]').value = password;
             document.querySelector('.form-login input[name="remember_me"]').checked = true;
             return true;
         }, password);
-        await driver.click(submit);
+        // safaridriver's element click does not submit forms on iOS Simulator; submit in the page instead.
+        await inPage(() => {
+            const form = document.querySelector(".form-login");
+            setTimeout(() => form.requestSubmit(form.querySelector('button[type="submit"]')), 0);
+            return true;
+        });
         await assertDashboard();
         const cookie = await driver.getCookie("KB_RM");
         assert.ok(cookie.expiry > Date.now() / 1000, "Remember Me cookie has a future expiry");
@@ -140,7 +154,7 @@ async function run() {
     });
 
     await step("me-sheet", async () => {
-        await driver.click(await driver.findCss('[data-slot="tab"][data-tab="me"]'));
+        await tap('[data-slot="tab"][data-tab="me"]');
         const label = await waitFor(() => inPage(selector => {
             const link = document.querySelector(selector);
             const sheet = document.querySelector("#harbor-phone-me");
@@ -152,7 +166,7 @@ async function run() {
     });
 
     await step("install", async () => {
-        await driver.click(await driver.findCss(installLink));
+        await tap(installLink);
         await waitFor(() => inPage(() => document.querySelector("#pwa-ios-howto")?.open === true),
             "the iOS install dialog");
     });
