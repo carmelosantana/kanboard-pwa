@@ -29,8 +29,9 @@ offline check it stops and restarts the `kb-e2e-pwa` container. Harbor paints fr
 - Root, after the dashboard and a task view: one cache, `pwa-static-0.1.0`, holding only `assets/` and
   `plugins/*/Assets/` entries plus the offline page.
 - Root, with the container stopped: a navigation shows "You're offline".
-- Root, after clicking the logout link: the signed-in cache is deleted (the precached offline page and icon are
-  gone). The login page's own assets go back into a new cache, which is why 2 entries remain.
+- Root, after clicking the logout link: every signed-in entry is dropped, and the precache (offline page and icon)
+  stays. Anything else left in the cache is a file the login page itself loaded. With the container stopped again,
+  a navigation still shows "You're offline".
 - Phone matrix, 390×844, light and dark: the login page and the dashboard, WebP shots under `shots/`.
 
 ## Last run (2026-11-30)
@@ -44,7 +45,8 @@ PASS root: viewport ["width=device-width, initial-scale=1, viewport-fit=cover"]
 PASS root: cache 17 entries, offline page + static assets only
 PASS root: offline Kanboard You're offline Retry
 PASS shot offline-desktop-light.webp 4 KB
-PASS root: logout caches after logout: {"pwa-static-0.1.0":2}
+PASS root: logout 17 entries before, 4 after (precache + login page assets)
+PASS root: offline after logout Kanboard You're offline Retry
 PASS subdir: installable Page.getInstallabilityErrors = []
 PASS subdir: worker {"scope":"http://localhost:8087/kanboard/","script":"http://localhost:8087/kanboard/?controller=PwaController&action=worker&plugin=Pwa","controlled":true}
 PASS subdir: viewport ["width=device-width, initial-scale=1, viewport-fit=cover"]

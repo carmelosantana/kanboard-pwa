@@ -132,11 +132,30 @@ async function rootRun() {
         link.click();
     }, logout);
     await page.waitForURL(/login/);
+    await page.waitForLoadState("load");
+    // Logout drops every signed-in entry but keeps the precache (offline page and icon). Anything else left in the
+    // cache must be a file the login page itself just loaded.
     const caches2 = await cacheState(page);
-    const after = Object.values(caches2).flat();
-    assert.ok(!after.some(u => u.includes(OFFLINE_QUERY)), "the signed-in cache was deleted (offline precache gone)");
-    assert.ok(!after.some(u => u.includes("plugins/Pwa/Assets/icons/icon-192.png")), "precached icon gone");
-    pass("root: logout", `caches after logout: ${JSON.stringify(Object.fromEntries(Object.entries(caches2).map(([k, v]) => [k, v.length])))}`);
+    assert.deepEqual(Object.keys(caches2), ["pwa-static-0.1.0"], "one versioned cache after logout");
+    const after = caches2["pwa-static-0.1.0"];
+    const loginLoaded = new Set(await page.evaluate(() => performance.getEntriesByType("resource").map(e => e.name)));
+    const precached = u => u.includes(OFFLINE_QUERY) || u.endsWith("plugins/Pwa/Assets/icons/icon-192.png");
+    assert.ok(after.some(u => u.includes(OFFLINE_QUERY)), "offline page survives logout");
+    assert.ok(after.some(u => u.endsWith("plugins/Pwa/Assets/icons/icon-192.png")), "precached icon survives logout");
+    const leftover = after.filter(u => !precached(u) && !loginLoaded.has(u));
+    assert.deepEqual(leftover, [], "no signed-in entries survive logout");
+    pass("root: logout", `${urls.length} entries before, ${after.length} after (precache + login page assets)`);
+
+    execFileSync("docker", ["stop", CONTAINER], { stdio: "ignore" });
+    try {
+        await page.goto(ROOT + "?controller=DashboardController&action=show");
+        const text = (await page.textContent("body")).replace(/\s+/g, " ").trim();
+        assert.match(text, /You're offline/, "offline page shown after logout");
+        pass("root: offline after logout", text.slice(0, 80));
+    } finally {
+        execFileSync("docker", ["start", CONTAINER], { stdio: "ignore" });
+        await waitFor200(ROOT);
+    }
 
     assert.deepEqual(errors, [], "no Pwa console errors");
     await close();
