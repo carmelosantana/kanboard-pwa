@@ -9,6 +9,7 @@ const VERSION = "0.1.0";
 const STATIC = "pwa-static-0.1.0";
 const OLD_STATIC = "pwa-static-0.0.9";
 const OFFLINE = BASE + "?controller=PwaController&action=offline&plugin=Pwa";
+const ICON = BASE + "plugins/Pwa/Assets/icons/icon-192.png";
 const TASK_PAGE = BASE + "?controller=TaskViewController&action=show";
 const CORE_CSS = BASE + "assets/css/app.min.css";
 const HARBOR_CSS = BASE + "plugins/Harbor/Assets/css/tokens.css";
@@ -171,10 +172,22 @@ test("activate deletes only older Pwa caches", async () => {
     assert.deepEqual(await sw.caches.keys(), [STATIC, "other-app"]);
 });
 
-test("logout deletes the current Pwa cache", async () => {
-    const sw = worker({ entries: [[STATIC, new Map()], ["other-app", new Map()]] });
+test("logout purges cached assets and restores the precache while offline", async () => {
+    const page = response("offline page", "text/html");
+    const icon = response("icon", "image/png");
+    const stylesheet = response("stylesheet", "text/css");
+    const sw = worker({ network: new Error("offline") });
+    const cache = await sw.caches.open(STATIC);
+    await cache.put(OFFLINE, page);
+    await cache.put(ICON, icon);
+    await cache.put(CORE_CSS, stylesheet);
+    await (await sw.caches.open("other-app")).put(CORE_CSS, stylesheet);
 
     await sw.dispatch("message", { data: { type: "logout" } });
 
-    assert.deepEqual(await sw.caches.keys(), ["other-app"]);
+    assert.equal(await sw.caches.match(CORE_CSS, { cacheName: STATIC }), undefined);
+    assert.equal(await sw.caches.match(OFFLINE, { cacheName: STATIC }), page);
+    assert.equal(await sw.caches.match(ICON, { cacheName: STATIC }), icon);
+    assert.equal(await sw.caches.match(CORE_CSS, { cacheName: "other-app" }), stylesheet);
+    assert.equal(await sw.request(TASK_PAGE, { mode: "navigate" }), page);
 });

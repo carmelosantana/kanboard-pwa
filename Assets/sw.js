@@ -21,9 +21,17 @@ self.addEventListener("activate", event => {
         .then(() => self.clients.claim()));
 });
 
+async function clearStaticCache() {
+    // Keep the installed fallback available even when logout happens offline.
+    const precached = await Promise.all(PRECACHE.map(url => caches.match(url, { cacheName: STATIC })));
+    await caches.delete(STATIC);
+    const cache = await caches.open(STATIC);
+    await Promise.all(precached.map((response, index) => response && cache.put(PRECACHE[index], response)));
+}
+
 self.addEventListener("message", event => {
     if (event.data && event.data.type === "logout") {
-        event.waitUntil(caches.delete(STATIC));
+        event.waitUntil(clearStaticCache());
     }
 });
 
