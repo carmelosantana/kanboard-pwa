@@ -25,6 +25,26 @@
     </form>
 
     <section data-slot="settings-section">
+        <header><h3><?= t('App icon') ?></h3></header>
+        <div data-part="body">
+            <img src="<?= $this->text->e($iconUrl) ?>" width="96" height="96" alt="<?= $this->text->e(t('Current app icon')) ?>">
+            <form method="post" enctype="multipart/form-data" action="<?= $this->url->href('PwaSettingsController', 'uploadIcon', ['plugin' => 'Pwa']) ?>">
+                <?= $this->form->csrf() ?>
+                <?= $this->form->label(t('Choose an icon'), 'pwa-icon') ?>
+                <p class="form-help" id="pwa-icon-desc"><?= t('Square PNG or JPEG, at least 512 × 512 pixels.') ?></p>
+                <input type="file" id="form-pwa-icon" name="icon" accept="image/png,image/jpeg" aria-describedby="pwa-icon-desc" required>
+                <button type="submit" class="btn btn-blue"><?= t('Upload') ?></button>
+            </form>
+            <?php if ($hasCustomIcon): ?>
+                <form method="post" action="<?= $this->url->href('PwaSettingsController', 'removeIcon', ['plugin' => 'Pwa']) ?>">
+                    <?= $this->form->csrf() ?>
+                    <button type="submit" class="btn"><?= t('Remove') ?></button>
+                </form>
+            <?php endif ?>
+        </div>
+    </section>
+
+    <section data-slot="settings-section">
         <header><h3><?= t('Readiness') ?></h3></header>
         <div data-part="body">
             <ul>

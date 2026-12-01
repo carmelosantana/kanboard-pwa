@@ -28,7 +28,7 @@ class Plugin extends Base
         $this->applicationAccessMap->add('PwaController', 'worker', Role::APP_PUBLIC);
         $this->applicationAccessMap->add('PwaController', 'offline', Role::APP_PUBLIC);
         $this->applicationAccessMap->add('PwaController', 'icon', Role::APP_PUBLIC);
-        $this->applicationAccessMap->add('PwaSettingsController', ['show', 'save'], Role::APP_ADMIN);
+        $this->applicationAccessMap->add('PwaSettingsController', ['show', 'save', 'uploadIcon', 'removeIcon'], Role::APP_ADMIN);
 
         $this->hook->on('template:config:sidebar', ['template' => 'Pwa:config/sidebar']);
         $this->hook->on('kit:modules', static fn (string $controller, ?string $plugin): array =>

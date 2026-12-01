@@ -39,11 +39,8 @@ class AccessTest extends Base
     public function testSettingsActionsAreAdminOnly(): void
     {
         $authorization = $this->container['applicationAuthorization'];
-        foreach (['show', 'save'] as $action) {
+        foreach (['show', 'save', 'uploadIcon', 'removeIcon'] as $action) {
             $this->assertFalse($authorization->isAllowed('PwaSettingsController', $action, Role::APP_PUBLIC), $action);
-        }
-
-        foreach (['show', 'save'] as $action) {
             $this->assertTrue($authorization->isAllowed('PwaSettingsController', $action, Role::APP_ADMIN), $action);
             $this->assertFalse($authorization->isAllowed('PwaSettingsController', $action, Role::APP_MANAGER), $action);
             $this->assertFalse($authorization->isAllowed('PwaSettingsController', $action, Role::APP_USER), $action);
