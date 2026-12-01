@@ -23,6 +23,7 @@ function runRegistration({
 } = {}) {
     const calls = [];
     const messages = [];
+    const opened = [];
     const documentHandlers = new Map();
     const windowHandlers = new Map();
     const addListener = handlers => (event, handler) => {
@@ -31,10 +32,10 @@ function runRegistration({
         }
         handlers.get(event).push(handler);
     };
-    const dispatch = (handlers, eventName, target) => {
+    const dispatch = (handlers, eventName, target, options = {}) => {
         let prevented = false;
         for (const handler of handlers.get(eventName) ?? []) {
-            handler({ target, preventDefault() { prevented = true; } });
+            handler({ ...options, target, preventDefault() { prevented = true; } });
         }
         return prevented;
     };
@@ -62,7 +63,8 @@ function runRegistration({
         URL,
         window: {
             isSecureContext: secure,
-            location: { origin },
+            location: { origin, href: origin + scope + "board" },
+            open(...args) { opened.push(args); },
             addEventListener: addListener(windowHandlers),
             matchMedia(query) {
                 assert.equal(query, "(display-mode: standalone)");
@@ -85,16 +87,29 @@ function runRegistration({
     return {
         calls,
         messages,
+        opened,
         installItem,
         get modalCalls() { return modalCalls; },
-        click(path) {
-            const link = { href: new URL(path, origin).href };
-            dispatch(documentHandlers, "click", {
+        click(href, attributes = {}, options = {}) {
+            return this.clickLink({
+                href: new URL(href, origin + scope + "board").href,
+                target: attributes.target ?? "",
+                getAttribute: name => ({ href, ...attributes })[name] ?? null,
+                hasAttribute: name => Object.hasOwn(attributes, name),
+            }, options);
+        },
+        clickLink(link, options) {
+            return dispatch(documentHandlers, "click", {
                 closest: selector => selector === "a[href]" ? link : null,
-            });
+            }, options);
         },
         clickInstall(item = installItem) {
-            const link = { href: origin + scope + "#pwa-ios-howto", parentElement: item };
+            const link = {
+                href: origin + scope + "#pwa-ios-howto",
+                getAttribute: name => name === "href" ? "#pwa-ios-howto" : null,
+                hasAttribute: name => name === "href",
+                parentElement: item,
+            };
             return dispatch(documentHandlers, "click", {
                 closest: selector => ["[data-pwa-install] a", "a[href]"].includes(selector) ? link : null,
             });
@@ -144,6 +159,66 @@ test("posts logout only for local logout links", () => {
     registration.click(scope + "?controller=AuthController&action=logout&csrf_token=token");
     registration.click(scope + "logout?csrf_token=token");
     assert.deepEqual(registration.messages, [{ type: "logout" }, { type: "logout" }]);
+});
+
+const standaloneLinks = [
+    ["off-origin", "https://other.test/x", {}, "https://other.test/x"],
+    ["same-origin with a blank target", "task", { target: "_blank" }, origin + scope + "task"],
+    ["same-origin within scope", "task", {}, null],
+    ["same-origin outside scope", "/other/", {}, origin + "/other/"],
+    ["same-origin with a similar path", "/kanboard-other/task", {}, origin + "/kanboard-other/task"],
+];
+
+for (const [scenario, href, attributes, externalUrl] of standaloneLinks) {
+    test(`routes ${scenario} links in standalone mode`, () => {
+        const registration = runRegistration({ displayStandalone: true });
+
+        assert.equal(registration.click(href, attributes), externalUrl !== null);
+        assert.deepEqual(registration.opened, externalUrl ? [[externalUrl, "_blank", "noopener"]] : []);
+    });
+}
+
+test("leaves all links to the browser outside standalone mode", () => {
+    const registration = runRegistration();
+
+    for (const [, href, attributes] of standaloneLinks) {
+        assert.equal(registration.click(href, attributes), false);
+    }
+    assert.deepEqual(registration.opened, []);
+});
+
+test("routes external links when iOS reports standalone mode", () => {
+    const registration = runRegistration({ iosStandalone: true });
+
+    assert.equal(registration.click("/other/"), true);
+    assert.deepEqual(registration.opened, [[origin + "/other/", "_blank", "noopener"]]);
+});
+
+test("leaves modifier clicks and download links to the browser", () => {
+    const registration = runRegistration({ displayStandalone: true });
+    const href = "https://other.test/x";
+
+    for (const modifier of ["ctrlKey", "metaKey", "shiftKey"]) {
+        assert.equal(registration.click(href, {}, { [modifier]: true }), false);
+    }
+    assert.equal(registration.click(href, { download: "" }), false);
+    assert.deepEqual(registration.opened, []);
+});
+
+test("uses the SVG anchor href attribute to route links and detect logout", () => {
+    const registration = runRegistration({ displayStandalone: true });
+    const clickSvgLink = href => registration.clickLink({
+        href: { baseVal: href },
+        getAttribute: name => name === "href" ? href : null,
+        hasAttribute: () => false,
+    });
+
+    assert.equal(clickSvgLink("logout?csrf_token=token"), false);
+    assert.deepEqual(registration.messages, [{ type: "logout" }]);
+    assert.deepEqual(registration.opened, []);
+
+    assert.equal(clickSvgLink("../other/"), true);
+    assert.deepEqual(registration.opened, [[origin + "/other/", "_blank", "noopener"]]);
 });
 
 for (const device of ["iPhone", "iPad", "iPod", "desktop-mode iPad"]) {

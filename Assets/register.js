@@ -37,11 +37,23 @@
             return;
         }
 
-        const url = new URL(link.href);
+        const url = new URL(link.getAttribute("href"), window.location.href);
+        const sameOrigin = url.origin === window.location.origin;
         const isLogout = url.pathname === scope + "logout"
             || (url.searchParams.get("controller") === "AuthController" && url.searchParams.get("action") === "logout");
-        if (url.origin === window.location.origin && isLogout) {
+        if (sameOrigin && isLogout) {
             serviceWorker.controller?.postMessage({ type: "logout" });
+        }
+
+        if (!isStandalone || event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey
+            || link.hasAttribute("download")) {
+            return;
+        }
+
+        const inScope = sameOrigin && url.pathname.startsWith(scope);
+        if (!inScope || link.getAttribute("target")?.toLowerCase() === "_blank") {
+            event.preventDefault();
+            window.open(url.href, "_blank", "noopener");
         }
     });
 })();
