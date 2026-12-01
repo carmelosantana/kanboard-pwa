@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync, execSync } from "node:child_process";
+import { execSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { WebDriver } from "./webdriver.mjs";
@@ -205,13 +205,13 @@ async function run() {
     });
 
     await step("remember-me", async () => {
-        // Discard the session cookie so it cannot mask a persistence failure.
+        // safaridriver gives each new session clean storage, so killing Safari and reconnecting would also drop
+        // KB_RM (run 46577038807). Within one session: drop the PHP session cookie and reload; only Remember Me can
+        // sign the user back in. Persistence across an app relaunch is on the real-iPhone checklist.
         await driver.deleteCookie("KB_SID");
-        await driver.close();
-        execFileSync("xcrun", ["simctl", "terminate", udid, "com.apple.mobilesafari"], { timeout: 20_000 });
-        await driver.newSession(capabilities);
         await driver.navigate(dashboard);
         await assertDashboard();
+        return { detail: "KB_RM alone signs the user back in (relaunch: real-iPhone gate)" };
     });
 
     await step("safe-area", async () => {
