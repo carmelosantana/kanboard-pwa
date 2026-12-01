@@ -46,3 +46,24 @@ Run on 2026-12-01 with Playwright WebKit (1.62.1), `iPhone 15` device profile, a
 
 Steps 1, 3 and 9, the home-screen install, the status bar and iOS's separate cookie jar for home-screen apps can only
 be checked on the phone.
+
+## Release gate (1.0.0)
+
+Run this on the release candidate (P3, Kanboard #7742), with the steps above. Start with `Test/device/iphone-tunnel.sh up`.
+For row R2, sign in as admin and upload any square photo (at least 512 × 512) in Settings → Pwa *before* you add the
+app to the home screen.
+
+| # | Step | Pass/Fail | Notes |
+|---|---|---|---|
+| R1 | Avatar menu (or the Me tab) → **Install app** opens "Install on iPhone" with three steps. Close it. | | |
+| R2 | After uploading a custom icon, Share → Add to Home Screen shows that icon, not the Kanboard one. Add it. | | |
+| R3 | Open the app from the home screen. It starts **signed out**: iOS gives home-screen apps their own cookies. Sign in with Remember Me ticked. | | |
+| R4 | Swipe the app away and reopen it. You are still signed in, which proves Remember Me survives a relaunch. | | |
+| R5 | In a task, tap a link to another site. It opens in Safari and the app stays where it was. | | |
+| R6 | Tap a `mailto:` link, for example an email in a task description. Mail opens. | | |
+| R7 | Turn the phone to landscape on the board. The tab bar and content clear the notch and home indicator. | | |
+| R8 | If you use 2FA: sign out, then sign in inside the app with the 6-digit code. You land on the dashboard. | | |
+| R9 | Rows 7 and 8 above (offline before and after logout) pass inside the installed app. | | |
+
+Rows R3, R4 and R7 cover what the iOS Simulator lane cannot: the home-screen cookie jar, a relaunch, and the
+landscape safe areas. See `README.md` in this folder.
