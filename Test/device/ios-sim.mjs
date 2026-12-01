@@ -1,0 +1,231 @@
+import assert from "node:assert/strict";
+import { execFileSync, execSync } from "node:child_process";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
+import { WebDriver } from "./webdriver.mjs";
+
+const driverUrl = "http://localhost:4444";
+const driver = new WebDriver(driverUrl);
+const shots = new URL("shots/ios-sim/", import.meta.url);
+const dashboardTab = '[data-slot="tab"][data-tab="dashboard"][aria-current="page"]';
+const installLink = "#harbor-phone-me [data-pwa-install] a";
+const readinessChecks = ["secure-context", "manifest", "service-worker"];
+let currentStep = "setup";
+
+function required(name) {
+    const value = process.env[name];
+    assert.ok(value, `${name} is required`);
+    return value;
+}
+
+function route(base, controller, action, plugin) {
+    const url = new URL(base);
+    url.search = new URLSearchParams({ controller, action, ...(plugin ? { plugin } : {}) });
+    return url.href;
+}
+
+async function inPage(fn, ...args) {
+    const result = await driver.executeAsync(`
+        const done = arguments[arguments.length - 1];
+        const args = Array.prototype.slice.call(arguments, 0, -1);
+        Promise.resolve().then(() => (${fn})(...args)).then(
+            value => done({ value }),
+            error => done({ error: error.message })
+        );
+    `, args);
+    if (result.error) throw new Error(result.error);
+    return result.value;
+}
+
+async function waitFor(condition, description) {
+    const deadline = Date.now() + 20_000;
+    do {
+        const result = await condition();
+        if (result) return result;
+        await delay(250);
+    } while (Date.now() < deadline);
+    throw new Error(`Timed out waiting for ${description}`);
+}
+
+async function httpStatus(url) {
+    try {
+        return (await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(1_000) })).status;
+    } catch {
+        return 0;
+    }
+}
+
+function serverCommand(command) {
+    // The CI job provides shell commands for its disposable PHP server.
+    execSync(command, { stdio: "ignore", timeout: 20_000 });
+}
+
+async function screenshot(name) {
+    const png = await driver.screenshot();
+    await writeFile(new URL(name + ".png", shots), Buffer.from(png, "base64"));
+}
+
+async function step(name, check) {
+    currentStep = name;
+    const { skip, detail = "" } = await check() ?? {};
+    await screenshot(name);
+    if (skip) console.log("SKIP", name, skip);
+    else console.log("PASS", name, detail);
+}
+
+async function assertDashboard() {
+    await waitFor(() => inPage(selector => Boolean(document.querySelector(selector)), dashboardTab),
+        "the signed-in dashboard");
+}
+
+async function run() {
+    const base = new URL(required("KB_URL"));
+    if (!base.pathname.endsWith("/")) base.pathname += "/";
+    const password = (await readFile(required("KB_PASSWORD_FILE"), "utf8")).trimEnd();
+    assert.ok(password, "admin password file is empty");
+    const udid = required("SIM_UDID");
+    const stop = required("KB_STOP_CMD");
+    const start = required("KB_START_CMD");
+    const capabilities = {
+        browserName: "Safari",
+        "safari:useSimulator": true,
+        platformName: "iOS",
+        "safari:deviceUDID": udid,
+    };
+    const dashboard = route(base, "DashboardController", "show");
+
+    await mkdir(shots, { recursive: true });
+    await waitFor(async () => (await httpStatus(driverUrl + "/status")) !== 0, "safaridriver");
+    await driver.newSession(capabilities);
+
+    await step("login", async () => {
+        await driver.navigate(route(base, "AuthController", "login"));
+        const submit = await driver.findCss('.form-login button[type="submit"]');
+        await inPage(password => {
+            document.querySelector('.form-login input[name="username"]').value = "admin";
+            document.querySelector('.form-login input[name="password"]').value = password;
+            document.querySelector('.form-login input[name="remember_me"]').checked = true;
+            return true;
+        }, password);
+        await driver.click(submit);
+        await assertDashboard();
+        const cookie = await driver.getCookie("KB_RM");
+        assert.ok(cookie.expiry > Date.now() / 1000, "Remember Me cookie has a future expiry");
+        return { detail: "Remember Me cookie is persistent" };
+    });
+
+    await step("readiness", async () => {
+        await driver.navigate(route(base, "PwaSettingsController", "show", "Pwa"));
+        const states = await waitFor(() => inPage(names => {
+            const states = names.map(name => document.querySelector(`[data-pwa-check="${name}"]`)?.dataset.state);
+            if (states.every(state => state === "ok")) return states;
+            return null;
+        }, readinessChecks), "secure-context, manifest and service-worker readiness to read ok");
+        return { detail: readinessChecks.map((name, index) => `${name}=${states[index]}`).join(" ") };
+    });
+
+    await step("worker", async () => {
+        await driver.navigate(dashboard);
+        const result = await inPage(async () => {
+            const worker = navigator.serviceWorker;
+            if (!worker) throw new Error("Service workers are unavailable");
+            const registration = await Promise.race([
+                worker.ready,
+                new Promise((_, reject) => setTimeout(() => reject(new Error("Worker did not become ready")), 15_000)),
+            ]);
+            return { scope: registration.scope, controlled: Boolean(worker.controller) };
+        });
+        assert.deepEqual(result, { scope: base.href, controlled: true });
+        return { detail: result.scope };
+    });
+
+    await step("me-sheet", async () => {
+        await driver.click(await driver.findCss('[data-slot="tab"][data-tab="me"]'));
+        const label = await waitFor(() => inPage(selector => {
+            const link = document.querySelector(selector);
+            const sheet = document.querySelector("#harbor-phone-me");
+            if (!link?.getClientRects().length || link.closest("li").hidden || sheet.hidden) return null;
+            if (sheet.getAnimations().some(animation => animation.playState === "running")) return null;
+            return link.textContent.trim();
+        }, installLink), "the visible Install app link in the Me sheet");
+        assert.equal(label, "Install app");
+    });
+
+    await step("install", async () => {
+        await driver.click(await driver.findCss(installLink));
+        await waitFor(() => inPage(() => document.querySelector("#pwa-ios-howto")?.open === true),
+            "the iOS install dialog");
+    });
+
+    await step("offline", async () => {
+        try {
+            serverCommand(stop);
+            await waitFor(async () => (await httpStatus(base)) === 0, "the PHP server to stop");
+            await driver.navigate(route(base, "ProjectListController", "show"));
+            const body = await inPage(() => document.body.innerText);
+            assert.match(body, /You're offline/);
+            return { detail: "You're offline" };
+        } finally {
+            serverCommand(start);
+            await waitFor(async () => {
+                const status = await httpStatus(base);
+                return status >= 200 && status < 400;
+            }, "the PHP server to restart");
+        }
+    });
+
+    await step("remember-me", async () => {
+        // Discard the session cookie so it cannot mask a persistence failure.
+        await driver.deleteCookie("KB_SID");
+        await driver.close();
+        execFileSync("xcrun", ["simctl", "terminate", udid, "com.apple.mobilesafari"], { timeout: 20_000 });
+        await driver.newSession(capabilities);
+        await driver.navigate(dashboard);
+        await assertDashboard();
+    });
+
+    await step("safe-area", async () => {
+        const result = await inPage(async () => {
+            if (!matchMedia("(orientation: landscape)").matches) {
+                if (typeof window.screen.orientation?.lock !== "function") {
+                    return { skip: "Screen Orientation lock is unsupported" };
+                }
+                try {
+                    await Promise.race([
+                        window.screen.orientation.lock("landscape"),
+                        new Promise((_, reject) => setTimeout(() => reject(new Error("orientation lock timed out")), 3_000)),
+                    ]);
+                } catch (error) {
+                    return { skip: error.message };
+                }
+            }
+            if (!matchMedia("(orientation: landscape)").matches) return { skip: "Safari stayed in portrait" };
+
+            const bar = document.querySelector('[data-slot="tab-bar"]');
+            if (!bar || !CSS.supports("padding-left", "env(safe-area-inset-left)")) {
+                return { skip: "tab bar or safe-area CSS environment variable unavailable" };
+            }
+            const probe = document.createElement("span");
+            probe.style.cssText = "position:absolute;visibility:hidden;padding-left:env(safe-area-inset-left)";
+            bar.append(probe);
+            const inset = parseFloat(getComputedStyle(probe).paddingLeft);
+            probe.remove();
+            return Number.isFinite(inset) ? { inset } : { skip: "left inset could not be measured" };
+        });
+        if (result.skip) return result;
+        assert.ok(result.inset > 0, `Expected a positive landscape left inset, got ${result.inset}px`);
+        return { detail: `left inset ${result.inset}px` };
+    });
+
+    currentStep = "session-close";
+    await driver.close();
+}
+
+try {
+    await run();
+} catch (error) {
+    console.error("FAIL", currentStep, error.message);
+    if (currentStep !== "setup") await screenshot(currentStep + "-failed").catch(() => {});
+    await driver.close().catch(() => {});
+    process.exitCode = 1;
+}
