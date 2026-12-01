@@ -3,7 +3,7 @@
 | Lane | What it proves | Where it runs |
 |---|---|---|
 | `iphone-tunnel.sh` with `iphone-checklist.md` | The real thing on Carmelo's iPhone: install, standalone mode, the home-screen icon, Remember Me in the app's own cookie jar, offline, safe areas | This host plus a Cloudflare quick tunnel, with a person present |
-| `.github/workflows/ios-simulator.yml` with `ios-sim.mjs` | Mobile Safari on an iPhone simulator: sign-in, the readiness checks, the worker, Install app and the how-to, offline, Remember Me after Safari is killed, the landscape safe area | GitHub Actions on `macos-15`, on demand (`workflow_dispatch`) and on `v*` tags |
+| `.github/workflows/ios-simulator.yml` with `ios-sim.mjs` | Mobile Safari on an iPhone simulator: sign-in, the readiness checks, the worker, Install app and the how-to, offline, Remember Me after Safari is killed, the landscape safe area | GitHub Actions on `macos-15`: on demand, on `v*` tags, and on pull requests that touch the lane, `Assets/` or `Template/` |
 
 ## iOS Simulator lane
 
@@ -16,7 +16,7 @@ The workflow:
 `ios-sim.mjs` speaks raw W3C WebDriver through `webdriver.mjs`, with no npm dependencies. Screenshots and the PHP and
 safaridriver logs are uploaded as the `ios-sim` artifact.
 
-**Run it:** Actions → ios-simulator → Run workflow, on any branch. A `v*` tag push also runs it.
+**Run it:** open a pull request that touches the lane, `Assets/` or `Template/`. Once the workflow is on `main`, you can also use Actions → ios-simulator → Run workflow on any branch. A `v*` tag push also runs it.
 
 **Cost:**
 - macOS minutes are free while the repo is public. On a private repo they bill at a higher rate, and the triggers above keep them bounded.

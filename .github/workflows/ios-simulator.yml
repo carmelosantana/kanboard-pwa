@@ -1,10 +1,17 @@
 # iOS Simulator lane: Mobile Safari on an iPhone simulator against stock Kanboard v1.2.47 with Harbor and Pwa.
-# Runs on demand and on release tags only, to keep macOS minutes bounded. See Test/device/README.md.
+# Runs on demand, on release tags, and on pull requests that touch the lane or the browser-facing code, to keep
+# macOS minutes bounded. See Test/device/README.md.
 name: ios-simulator
 on:
   workflow_dispatch:
   push:
     tags: ['v*']
+  pull_request:
+    paths:
+      - '.github/workflows/ios-simulator.yml'
+      - 'Test/device/**'
+      - 'Assets/**'
+      - 'Template/**'
 permissions:
   contents: read
 jobs:
