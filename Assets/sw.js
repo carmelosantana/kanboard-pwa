@@ -41,7 +41,13 @@ self.addEventListener("fetch", event => {
         return;
     }
     if (request.mode === "navigate") {
-        event.respondWith(fetch(request).catch(() => caches.match(OFFLINE, { cacheName: STATIC })));
+        event.respondWith(fetch(request).catch(async () => {
+            const page = await caches.match(OFFLINE, { cacheName: STATIC });
+            return page ?? new Response("You're offline", {
+                status: 503,
+                headers: { "Content-Type": "text/plain" },
+            });
+        }));
         return;
     }
     const url = new URL(request.url);

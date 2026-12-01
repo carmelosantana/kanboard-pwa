@@ -60,6 +60,7 @@ function worker({ network = response("stylesheet", "text/css"), entries = [] } =
         delete: async name => storage.delete(name),
     };
     vm.runInNewContext(source, {
+        Response,
         URL,
         caches,
         fetch: async request => {
@@ -117,6 +118,17 @@ test("offline navigation serves the page from the current Pwa cache", async () =
 
     assert.equal(await sw.request(TASK_PAGE, { mode: "navigate" }), page);
     assert.equal(sw.requests.length, 1);
+});
+
+test("offline navigation returns a plain 503 when the offline page is missing", async () => {
+    const sw = worker({ network: new Error("offline") });
+
+    const fallback = await sw.request(TASK_PAGE, { mode: "navigate" });
+
+    assert.ok(fallback instanceof Response);
+    assert.equal(fallback.status, 503);
+    assert.equal(fallback.headers.get("Content-Type"), "text/plain");
+    assert.equal(await fallback.text(), "You're offline");
 });
 
 for (const path of [CORE_CSS, HARBOR_CSS]) {
