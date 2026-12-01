@@ -32,13 +32,9 @@ class Plugin extends Base
 
         $this->template->hook->attach('template:layout:head', 'Pwa:head', [
             'getPwaHeadData' => function (): array {
-                $host = $this->request->getServerVariable('HTTP_HOST');
-                $scheme = $this->request->isHTTPS() ? 'https' : 'http';
-                $origin = $host === '' ? '' : $scheme.'://'.$host;
-
                 return [
                     'colors' => $this->container['pwaThemeColors']->colors(),
-                    'workerUrl' => $origin.$this->helper->url->to('PwaController', 'worker', ['plugin' => 'Pwa'], absolute: $origin === ''),
+                    'workerUrl' => $this->helper->url->to('PwaController', 'worker', ['plugin' => 'Pwa']),
                 ];
             },
         ]);

@@ -14,21 +14,9 @@ class HeadTest extends Base
             'HTTP_HOST' => 'kb.test:8443',
             'HTTP_X_FORWARDED_PROTO' => 'https',
         ], []);
-        $this->container['harborTheme'] = new class {
-            public function colors(): array
-            {
-                return ['light' => '#f8f5f2', 'dark' => '#080f17'];
-            }
-        };
         $appName = 'Team "Design" & Delivery';
         $this->assertTrue($this->container['configModel']->save(['pwa_app_name' => $appName]));
-        (new Plugin($this->container))->initialize();
-
-        $html = $this->container['template']->hook->render('template:layout:head');
-        $this->assertNotEmpty($html, 'The Pwa head template was not rendered.');
-        $document = new DOMDocument();
-        $document->loadHTML('<!doctype html><html><head>'.$html.'</head><body></body></html>');
-        $head = new DOMXPath($document);
+        [, $head] = $this->renderHead();
 
         $manifest = $head->query('//link[@rel="manifest"]');
         $this->assertCount(1, $manifest);
@@ -45,7 +33,7 @@ class HeadTest extends Base
         );
 
         $this->assertSame(
-            'https://kb.test:8443/kanboard/?controller=PwaController&action=worker&plugin=Pwa',
+            '/kanboard/?controller=PwaController&action=worker&plugin=Pwa',
             $head->evaluate('string(//meta[@name="pwa-worker"]/@content)')
         );
         $this->assertSame('/kanboard/', $head->evaluate('string(//meta[@name="pwa-scope"]/@content)'));
@@ -60,5 +48,39 @@ class HeadTest extends Base
 
         $layoutJs = $this->container['template']->hook->asset('js', 'template:layout:js');
         $this->assertStringContainsString('/kanboard/plugins/Pwa/Assets/register.js?', $layoutJs);
+    }
+
+    public function testWorkerPathIgnoresRequestHost(): void
+    {
+        $this->container['request'] = new Request($this->container, [
+            'PHP_SELF' => '/kanboard/index.php',
+            'REQUEST_METHOD' => 'GET',
+            'HTTP_HOST' => 'evil.test',
+        ], []);
+        [$html, $head] = $this->renderHead();
+
+        $this->assertSame(
+            '/kanboard/?controller=PwaController&action=worker&plugin=Pwa',
+            $head->evaluate('string(//meta[@name="pwa-worker"]/@content)')
+        );
+        $this->assertStringNotContainsString('evil.test', $html);
+    }
+
+    private function renderHead(): array
+    {
+        $this->container['harborTheme'] = new class {
+            public function colors(): array
+            {
+                return ['light' => '#f8f5f2', 'dark' => '#080f17'];
+            }
+        };
+        (new Plugin($this->container))->initialize();
+
+        $html = $this->container['template']->hook->render('template:layout:head');
+        $this->assertNotEmpty($html, 'The Pwa head template was not rendered.');
+        $document = new DOMDocument();
+        $document->loadHTML('<!doctype html><html><head>'.$html.'</head><body></body></html>');
+
+        return [$html, new DOMXPath($document)];
     }
 }
