@@ -69,7 +69,7 @@ function run({
                     options.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
                 });
             }
-            return Promise.resolve({ type: "opaqueredirect", status: 0 });
+            return Promise.resolve({ ok: true, status: 200, type: "basic" });
         },
         setTimeout: (handler, delay) => {
             const id = nextTimer++;
@@ -140,19 +140,45 @@ test("the probe is a side-effect-free request: the manifest, no cookies, no redi
     assert.deepEqual(page.loads, [PROJECTS], "the requested read-only page reloads");
 });
 
-test("an action URL is never replayed: recovery and Retry go to the home page", async () => {
-    const page = run({ href: ACTION });
-    assert.equal(page.retry.href, BASE, "Retry points home");
+// Only known read-only core pages are reloaded; anything else (an action, a plugin page, a token) goes home.
+const READ_ONLY = [
+    BASE, BASE + "dashboard", BASE + "dashboard/3/tasks", BASE + "projects", BASE + "project/2", BASE + "p/2",
+    BASE + "project/2/overview", BASE + "board/2", BASE + "board/2/search/status%3Aopen", BASE + "task/9",
+    BASE + "t/9", BASE + "task/9/activity", BASE + "search?search=foo", BASE + "my-activity",
+    BASE + "?controller=BoardViewController&action=show&project_id=2",
+    BASE + "?controller=TaskViewController&action=show&task_id=9&project_id=2",
+    BASE + "?controller=DashboardController&action=show",
+];
+const NOT_READ_ONLY = [
+    ACTION,
+    BASE + "task/9/start/abc",
+    BASE + "task/9/assign-to-me/abc",
+    BASE + "task/9/close",
+    BASE + "project/2/remove",
+    BASE + "?controller=WebNotificationController&action=redirect&notification_id=4&user_id=1",
+    BASE + "?controller=TaskViewController&action=show&task_id=9&csrf_token=abc",
+    BASE + "?controller=BoardViewController&action=show&project_id=2&plugin=Arcade",
+    BASE + "?controller=TaskModificationController&action=start&task_id=9",
+    "https://kb.test/elsewhere/board/2",
+];
 
-    await page.fire("online");
+for (const href of READ_ONLY) {
+    test(`read-only ${href.slice(BASE.length) || "home"}: Retry and recovery keep the page`, async () => {
+        const page = run({ href });
+        assert.equal(page.retry.href, href);
+        await page.fire("online");
+        assert.deepEqual(page.loads, [href]);
+    });
+}
 
-    assert.deepEqual(page.loads, [BASE]);
-});
-
-test("a read-only page keeps Retry on the requested page", () => {
-    const page = run();
-    assert.equal(page.retry.href, PROJECTS);
-});
+for (const href of NOT_READ_ONLY) {
+    test(`not read-only ${href.slice(BASE.length)}: Retry and recovery go home`, async () => {
+        const page = run({ href });
+        assert.equal(page.retry.href, BASE);
+        await page.fire("online");
+        assert.deepEqual(page.loads, [BASE]);
+    });
+}
 
 test("a failed probe keeps the page and retries with backoff up to 30 s", async () => {
     const page = run({ probe: "fail" });
@@ -179,7 +205,7 @@ test("a stalled probe is aborted after 5 s, so a later probe can recover", async
     page.held.length = 0;
     await page.fire("pageshow");
     assert.equal(page.fetches.length, 2, "a new probe starts");
-    page.held[0].resolve({ type: "opaqueredirect", status: 0 });
+    page.held[0].resolve({ ok: true, status: 200, type: "basic" });
     await page.settle();
     assert.deepEqual(page.loads, [PROJECTS]);
 });
@@ -207,25 +233,50 @@ test("only one probe runs at a time", async () => {
     await page.fire("online");
 
     assert.equal(page.fetches.length, 1);
-    page.held[0].resolve({ type: "opaqueredirect", status: 0 });
+    page.held[0].resolve({ ok: true, status: 200, type: "basic" });
     await page.settle();
     assert.equal(page.loads.length, 1);
 });
 
-test("a reload within 10 s of the last one waits instead of looping", async () => {
-    const page = run({ storage: { "pwa-reconnect": JSON.stringify({ at: 995_000, count: 1 }) } });
+test("a second fallback for the same page within 10 s waits instead of looping", async () => {
+    const page = run({ storage: { "pwa-reconnect": JSON.stringify({ target: PROJECTS, at: 995_000, count: 1 }) } });
     await page.fire("online");
 
     assert.deepEqual(page.loads, []);
     assert.ok(page.pending().length > 0, "a later check is scheduled");
 });
 
-test("after 5 automatic reloads in 5 minutes only Retry is left", async () => {
-    const page = run({ storage: { "pwa-reconnect": JSON.stringify({ at: 900_000, count: 5 }) } });
+test("after 5 fallbacks for the same page it cools down, then recovers once the window passes", async () => {
+    let now = 1_000_000;
+    const storage = { "pwa-reconnect": JSON.stringify({ target: PROJECTS, at: 999_000, count: 5 }) };
+    const page = run({ storage, now });
     await page.fire("online");
+    assert.deepEqual(page.loads, [], "cooling down");
+    assert.ok(page.pending().length > 0, "it keeps checking during the cooldown");
+});
 
-    assert.deepEqual(page.loads, []);
-    assert.equal(page.pending().length, 0, "no more automatic checks");
+test("the cooldown expires while the offline page stays open", async () => {
+    const page = run({ now: 1_400_000, storage: { "pwa-reconnect": JSON.stringify({ target: PROJECTS, at: 1_000_000, count: 5 }) } });
+    await page.fire("online");
+    assert.deepEqual(page.loads, [PROJECTS]);
+    assert.equal(JSON.parse(page.storage["pwa-reconnect"]).count, 1, "a new window starts");
+});
+
+test("fallbacks for a different page do not spend this page's budget", async () => {
+    const page = run({ storage: { "pwa-reconnect": JSON.stringify({ target: BASE + "dashboard", at: 999_000, count: 5 }) } });
+    await page.fire("online");
+    assert.deepEqual(page.loads, [PROJECTS]);
+});
+
+test("a probe answer that is not a successful manifest does not count as reachable", async () => {
+    for (const answer of [{ ok: false, status: 503, type: "basic" }, { ok: false, status: 0, type: "opaqueredirect" }]) {
+        const page = run({ probe: "hold" });
+        await page.fire("online");
+        page.held[0].resolve(answer);
+        await page.settle();
+        assert.deepEqual(page.loads, [], `${answer.status} ${answer.type}`);
+        assert.equal(page.storage["pwa-reconnect"], undefined, "no budget spent");
+    }
 });
 
 test("without session storage, a page that was itself a reload does not reload again", async () => {

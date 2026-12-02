@@ -1,6 +1,13 @@
 "use strict";
 
 (() => {
+    // A normal page loaded, so any reconnect from the offline page worked: reset its reload count (offline.js).
+    try {
+        sessionStorage.removeItem("pwa-reconnect");
+    } catch {
+        // Storage can be refused; offline.js then falls back to the navigation type.
+    }
+
     if (!window.isSecureContext || !navigator.serviceWorker) {
         return;
     }

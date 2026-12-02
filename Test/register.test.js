@@ -49,6 +49,7 @@ function runRegistration({
     iosStandalone = false,
 } = {}) {
     const calls = [];
+    const removedKeys = [];
     const messages = [];
     const opened = [];
     const documentHandlers = new Map();
@@ -88,6 +89,7 @@ function runRegistration({
 
     runAsset("register.js", {
         URL,
+        sessionStorage: { removeItem: key => removedKeys.push(key) },
         window: {
             isSecureContext: secure,
             location: { origin, href: origin + scope + "board" },
@@ -113,6 +115,7 @@ function runRegistration({
 
     return {
         calls,
+        removedKeys,
         messages,
         opened,
         installItem,
@@ -307,4 +310,9 @@ test("delegates install clicks from a cloned menu item", () => {
     assert.equal(clone.link.parentElement, clone);
     assert.equal(registration.clickInstall(clone.link), true);
     assert.equal(registration.modalCalls, 1);
+});
+
+test("a normal page load clears the offline page's reconnect count", () => {
+    assert.deepEqual(runRegistration().removedKeys, ["pwa-reconnect"]);
+    assert.deepEqual(runRegistration({ supported: false }).removedKeys, ["pwa-reconnect"]);
 });
