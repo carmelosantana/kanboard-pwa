@@ -56,6 +56,24 @@ export class WebDriver {
         return this.#command("POST", `/element/${encodeURIComponent(elementId)}/click`, {});
     }
 
+    // A real touch on the element's centre, delivered by the driver rather than by script in the page.
+    async touchTap(elementId) {
+        await this.#command("POST", "/actions", {
+            actions: [{
+                type: "pointer",
+                id: "finger",
+                parameters: { pointerType: "touch" },
+                actions: [
+                    { type: "pointerMove", duration: 0, origin: { [ELEMENT_KEY]: elementId }, x: 0, y: 0 },
+                    { type: "pointerDown", button: 0 },
+                    { type: "pause", duration: 80 },
+                    { type: "pointerUp", button: 0 },
+                ],
+            }],
+        });
+        await this.#command("DELETE", "/actions");
+    }
+
     getCookie(name) {
         return this.#command("GET", `/cookie/${encodeURIComponent(name)}`);
     }

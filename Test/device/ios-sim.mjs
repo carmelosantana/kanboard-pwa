@@ -234,7 +234,8 @@ async function run() {
             await restart();
             assert.ok(await inPage(() => Boolean(document.querySelector('meta[name="pwa-offline-page"]'))),
                 "still on the offline page before the tap");
-            await tap("main a");
+            // A driver-delivered touch, so hit testing on the Retry button is exercised, not only its click handler.
+            await driver.touchTap(await driver.findCss("main a"));
         });
         return { detail: "offline page, then a tap on Retry loads signed-in Projects" };
     });

@@ -81,3 +81,23 @@ test("throws the WebDriver error message and preserves its code", async t => {
         message: "Could not find #missing",
     });
 });
+
+test("touchTap sends a W3C touch pointer tap on the element, then releases the input state", async t => {
+    const { driver, calls } = await fakeDriver(t, [
+        [200, { sessionId: "s", capabilities }],
+        [200, null],
+        [200, null],
+    ]);
+    await driver.newSession(capabilities);
+    await driver.touchTap("retry");
+
+    const [method, url, body] = calls[1];
+    assert.equal(method, "POST");
+    assert.equal(url, origin + "/session/s/actions");
+    const [source] = body.actions;
+    assert.equal(source.type, "pointer");
+    assert.deepEqual(source.parameters, { pointerType: "touch" });
+    assert.deepEqual(source.actions.map(a => a.type), ["pointerMove", "pointerDown", "pause", "pointerUp"]);
+    assert.deepEqual(source.actions[0].origin, { "element-6066-11e4-a52e-4f735466cecf": "retry" });
+    assert.deepEqual(calls[2].slice(0, 2), ["DELETE", origin + "/session/s/actions"]);
+});
