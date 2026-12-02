@@ -2,8 +2,9 @@
 
 const VERSION = __PWA_VERSION__;
 const BASE = __PWA_BASE__;
-const CACHE_PREFIX = "pwa-static-";
-// Cache Storage is shared by the whole origin, so the name carries this install's base path.
+// Cache Storage is shared by the whole origin, so the name carries this install's base path. The prefix is not
+// "pwa-static-", which pre-1.0 workers delete on activation.
+const CACHE_PREFIX = "pwa-cache-";
 const SCOPE_SUFFIX = ":" + BASE;
 const STATIC = CACHE_PREFIX + VERSION + SCOPE_SUFFIX;
 const OFFLINE = BASE + "?controller=PwaController&action=offline&plugin=Pwa";
@@ -18,9 +19,9 @@ self.addEventListener("install", event => {
 self.addEventListener("activate", event => {
     event.waitUntil(caches.keys()
         .then(keys => Promise.all(keys
-            // This install's older versions, plus pre-1.0 names that carried no base path.
-            .filter(key => key !== STATIC && key.startsWith(CACHE_PREFIX)
-                && (key.endsWith(SCOPE_SUFFIX) || !key.includes(":")))
+            // Only this install's older versions; a pre-1.0 sibling may still read its legacy cache.
+            .filter(key => key !== STATIC && key.startsWith(CACHE_PREFIX) && key.endsWith(SCOPE_SUFFIX)
+                && !key.slice(CACHE_PREFIX.length, -SCOPE_SUFFIX.length).includes(":"))
             .map(key => caches.delete(key))))
         .then(() => self.clients.claim()));
 });

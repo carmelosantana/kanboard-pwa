@@ -18,7 +18,7 @@ const SHOTS = new URL("shots/", import.meta.url).pathname;
 const STATIC_PATH = base => new RegExp("^" + new URL(base).pathname + "(?:assets/|plugins/[^/]+/Assets/)");
 const OFFLINE_QUERY = "controller=PwaController&action=offline&plugin=Pwa";
 const VERSION = JSON.parse(readFileSync(new URL("../../plugin.json", import.meta.url), "utf8")).version;
-const CACHE = "pwa-static-" + VERSION + ":/";
+const CACHE = "pwa-cache-" + VERSION + ":/";
 const IOS_STEPS = ["Tap the Share button.", "Choose Add to Home Screen.", "Tap Add."];
 
 const pass = (label, detail = "") => console.log("PASS", label, detail);
@@ -296,15 +296,16 @@ async function webkitRun() {
                     assert.match((await page.textContent("body")).replace(/\s+/g, " "), /You're offline/, "webkit offline page");
                     assert.equal(await page.locator("main a").textContent(), "Retry", "webkit precached offline page");
                     pass("webkit: offline", "You're offline");
+                    // Row 7: silence the reconnect probe before the server returns, so only a tap on Retry can recover.
+                    await page.evaluate(() => {
+                        window.fetch = () => Promise.reject(new TypeError("probe disabled for the Retry check"));
+                    });
                 } finally {
                     execFileSync("docker", ["start", CONTAINER], { stdio: "ignore" });
                     await waitFor200(ROOT);
                 }
-                // Row 7: with the reconnect probe silenced, only a real tap on Retry can load the requested page.
-                assert.ok(await page.evaluate(() => {
-                    window.fetch = () => Promise.reject(new TypeError("probe disabled for the Retry check"));
-                    return Boolean(document.querySelector('meta[name="pwa-offline-page"]'));
-                }), "still on the offline page before the tap");
+                assert.ok(await page.evaluate(() => Boolean(document.querySelector('meta[name="pwa-offline-page"]'))),
+                    "still on the offline page before the tap");
                 await page.locator("main a").tap();
                 await page.waitForFunction(() => !document.querySelector('meta[name="pwa-offline-page"]')
                     && /controller=DashboardController/.test(location.href)

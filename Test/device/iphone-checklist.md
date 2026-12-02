@@ -77,7 +77,7 @@ Run these in the installed app, with the same install as R3.
 | C4 | Repeat C1, then swipe the app away. Turn Airplane mode off and reopen the app: it loads normally. | | |
 | C5 | Repeat C1, then send the app to the background, turn Airplane mode off and bring the app back: it reloads. | | |
 
-**Device record:** commit `______`, worker version `______` (Settings → Pwa, or `pwa-static-<version>`), device `______`, iOS `______`.
+**Device record:** commit `______`, worker version `______` (the `pwa-cache-<version>` cache name), device `______`, iOS `______`.
 
 Rows R3, R4 and R7 cover what the iOS Simulator lane cannot: the home-screen cookie jar, a relaunch, and the
 landscape safe areas. See `README.md` in this folder.
