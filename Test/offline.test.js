@@ -13,6 +13,7 @@ const source = fs.readFileSync(`${__dirname}/../Assets/offline.js`, "utf8");
 // until aborted or settled by the test).
 function run({
     href = PROJECTS, offlinePage = true, probe = "ok", now = 1_000_000, storage = {}, storageThrows = false,
+    writeThrows = false,
     navigationType = "navigate", clock = null,
 } = {}) {
     const time = clock ?? { now };
@@ -44,7 +45,7 @@ function run({
             return storage[key] ?? null;
         },
         setItem: (key, value) => {
-            if (storageThrows) throw new Error("denied");
+            if (storageThrows || writeThrows) throw new Error("QuotaExceededError");
             storage[key] = String(value);
         },
     };
@@ -333,3 +334,13 @@ for (const href of AMBIGUOUS) {
         assert.deepEqual(page.loads, [BASE]);
     });
 }
+
+test("when storage reads but cannot write, a reloaded page still cools down in memory", async () => {
+    const reloaded = run({ writeThrows: true, navigationType: "reload" });
+    await reloaded.fire("online");
+    assert.deepEqual(reloaded.loads, [], "no reload loop when the attempt cannot be recorded");
+
+    const fresh = run({ writeThrows: true });
+    await fresh.fire("online");
+    assert.deepEqual(fresh.loads, [PROJECTS]);
+});

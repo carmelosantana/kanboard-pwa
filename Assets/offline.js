@@ -121,12 +121,16 @@
         }
     };
 
+    // No storage to count with: a page that was itself a reload waits out the cooldown in memory.
+    const memoryDecision = () => {
+        const navigation = performance.getEntriesByType?.("navigation")?.[0];
+        return navigation?.type === "reload" && Date.now() - loadedAt < COOLDOWN ? "wait" : "go";
+    };
+
     // "wait" retries later, "go" loads the target.
     const reloadDecision = record => {
         if (!record) {
-            // No storage to count with: a page that was itself a reload waits out the cooldown in memory.
-            const navigation = performance.getEntriesByType?.("navigation")?.[0];
-            return navigation?.type === "reload" && Date.now() - loadedAt < COOLDOWN ? "wait" : "go";
+            return memoryDecision();
         }
         const since = Date.now() - Number(record.at || 0);
         if (Number(record.count || 0) >= MAX_RELOADS) {
@@ -135,16 +139,18 @@
         return since < RELOAD_GAP ? "wait" : "go";
     };
 
+    // Returns false when the attempt could not be stored, so the caller falls back to the in-memory cooldown.
     const recordReload = record => {
         if (!record) {
-            return;
+            return false;
         }
         const now = Date.now();
         const fresh = Number(record.count || 0) >= MAX_RELOADS || now - Number(record.at || 0) >= COOLDOWN;
         try {
             sessionStorage.setItem(KEY, JSON.stringify({ target, at: now, count: fresh ? 1 : Number(record.count || 0) + 1 }));
+            return true;
         } catch {
-            // Storage refused mid-way; the navigation-type check covers the next load.
+            return false;
         }
     };
 
@@ -177,8 +183,7 @@
         if (reachable) {
             const { record } = readRecord();
             const decision = reloadDecision(record);
-            if (decision === "go") {
-                recordReload(record);
+            if (decision === "go" && (recordReload(record) || memoryDecision() === "go")) {
                 if (target === location.href) {
                     location.reload();
                 } else {
