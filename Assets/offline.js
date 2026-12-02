@@ -3,7 +3,8 @@
 // Offline page only: once the server answers again, load the page the user asked for, if that is safe.
 // - The probe is the public manifest, with no cookies and no redirects, so it can never run a signed-in action.
 // - Kanboard changes data through some GET links (with or without a CSRF token), so only known read-only core
-//   pages are reloaded; Retry and recovery send everything else to the home page.
+//   pages are reloaded, through a URL rebuilt from the allowed route; Retry and recovery send everything else,
+//   including ambiguous URLs, to the home page.
 // - Reloads into the same fallback are spaced and, after five, cool down for five minutes, so a server that keeps
 //   sending this page back cannot cause a loop. A normal page load clears the count (register.js).
 (() => {
@@ -51,20 +52,53 @@
     const home = document.querySelector('meta[name="pwa-home"]')?.content ?? "/";
     const homeUrl = new URL(home, location.href);
 
-    const isReadOnly = url => {
-        if (url.origin !== homeUrl.origin || !url.pathname.startsWith(homeUrl.pathname)
+    const VIEW_PARAMS = ["project_id", "task_id", "user_id", "search"];
+
+    // Rebuilds a read-only request as a URL that carries only the allowed route and view parameters, so the server
+    // cannot dispatch anything other than what was checked here. Returns null for anything else, including
+    // ambiguous URLs (repeated keys, or keys PHP would rename such as "a[]" or "a.b"), which then go home.
+    const safeTarget = url => {
+        if (url.origin !== homeUrl.origin || !url.pathname.startsWith(homeUrl.pathname)) {
+            return null;
+        }
+        const keys = [...url.searchParams.keys()];
+        if (keys.some(key => !/^[A-Za-z0-9_-]+$/.test(key)) || new Set(keys).size !== keys.length
             || url.searchParams.has("csrf_token") || url.searchParams.has("plugin")) {
-            return false;
+            return null;
         }
         const path = url.pathname.slice(homeUrl.pathname.length).replace(/^index\.php$/, "");
+        const canonical = new URL(homeUrl.href);
+        canonical.search = "";
         const controller = url.searchParams.get("controller");
         if (controller !== null) {
-            return path === "" && (READ_ONLY_ACTIONS[controller] ?? []).includes(url.searchParams.get("action") ?? "show");
+            const action = url.searchParams.get("action") ?? "show";
+            if (path !== "" || !(READ_ONLY_ACTIONS[controller] ?? []).includes(action)) {
+                return null;
+            }
+            const query = new URLSearchParams({ controller, action });
+            for (const [key, value] of url.searchParams) {
+                if (!VIEW_PARAMS.includes(key)) {
+                    continue;
+                }
+                if (key !== "search" && !/^\d+$/.test(value)) {
+                    return null;
+                }
+                query.append(key, value);
+            }
+            canonical.search = "?" + query.toString();
+            return canonical.href;
         }
-        return READ_ONLY_PATHS.some(pattern => pattern.test(path));
+        if (!READ_ONLY_PATHS.some(pattern => pattern.test(path))) {
+            return null;
+        }
+        canonical.pathname = homeUrl.pathname + path;
+        if (path === "search" && url.searchParams.has("search")) {
+            canonical.search = "?" + new URLSearchParams({ search: url.searchParams.get("search") }).toString();
+        }
+        return canonical.href;
     };
 
-    const target = isReadOnly(requested) ? location.href : homeUrl.href;
+    const target = safeTarget(requested) ?? homeUrl.href;
     const retry = document.querySelector("main a");
     if (retry) {
         retry.href = target;
@@ -76,7 +110,7 @@
     let delay = FIRST_DELAY;
     let probing = false;
     let timer = null;
-    let stopped = false;
+    const loadedAt = Date.now();
 
     const readRecord = () => {
         try {
@@ -87,11 +121,12 @@
         }
     };
 
-    // "wait" retries later, "stop" leaves only Retry, "go" loads the target.
+    // "wait" retries later, "go" loads the target.
     const reloadDecision = record => {
         if (!record) {
+            // No storage to count with: a page that was itself a reload waits out the cooldown in memory.
             const navigation = performance.getEntriesByType?.("navigation")?.[0];
-            return navigation?.type === "reload" ? "stop" : "go";
+            return navigation?.type === "reload" && Date.now() - loadedAt < COOLDOWN ? "wait" : "go";
         }
         const since = Date.now() - Number(record.at || 0);
         if (Number(record.count || 0) >= MAX_RELOADS) {
@@ -114,16 +149,13 @@
     };
 
     const schedule = () => {
-        if (stopped) {
-            return;
-        }
         clearTimeout(timer);
         timer = setTimeout(check, delay);
         delay = Math.min(delay * 2, MAX_DELAY);
     };
 
     async function check() {
-        if (probing || stopped) {
+        if (probing) {
             return;
         }
         probing = true;
@@ -152,11 +184,6 @@
                 } else {
                     location.replace(target);
                 }
-                return;
-            }
-            if (decision === "stop") {
-                stopped = true;
-                clearTimeout(timer);
                 return;
             }
         }

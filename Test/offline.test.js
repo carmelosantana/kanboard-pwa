@@ -13,8 +13,9 @@ const source = fs.readFileSync(`${__dirname}/../Assets/offline.js`, "utf8");
 // until aborted or settled by the test).
 function run({
     href = PROJECTS, offlinePage = true, probe = "ok", now = 1_000_000, storage = {}, storageThrows = false,
-    navigationType = "navigate",
+    navigationType = "navigate", clock = null,
 } = {}) {
+    const time = clock ?? { now };
     const windowListeners = new Map();
     const documentListeners = new Map();
     const timers = new Map();
@@ -56,6 +57,7 @@ function run({
             replace: target => loads.push(target),
         },
         URL,
+        URLSearchParams,
         AbortController,
         addEventListener: (type, handler) => windowListeners.set(type, handler),
         fetch: (target, options) => {
@@ -79,7 +81,7 @@ function run({
         clearTimeout: id => timers.delete(id),
         sessionStorage: storageApi,
         performance: { getEntriesByType: () => [{ type: navigationType }] },
-        Date: { now: () => now },
+        Date: { now: () => time.now },
     }, { filename: "offline.js" });
 
     const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -279,12 +281,55 @@ test("a probe answer that is not a successful manifest does not count as reachab
     }
 });
 
-test("without session storage, a page that was itself a reload does not reload again", async () => {
-    const reloaded = run({ storageThrows: true, navigationType: "reload" });
+test("without session storage, a page that was itself a reload cools down in memory, then recovers", async () => {
+    const clock = { now: 1_000_000 };
+    const reloaded = run({ storageThrows: true, navigationType: "reload", clock });
     await reloaded.fire("online");
-    assert.deepEqual(reloaded.loads, []);
+    assert.deepEqual(reloaded.loads, [], "no immediate reload");
+    assert.ok(reloaded.pending().length > 0, "it keeps checking");
+
+    clock.now += 300_000;
+    await reloaded.fire("online");
+    assert.deepEqual(reloaded.loads, [PROJECTS], "the same document recovers after the cooldown");
 
     const fresh = run({ storageThrows: true });
     await fresh.fire("online");
     assert.deepEqual(fresh.loads, [PROJECTS]);
 });
+
+// Recovery navigates to a URL rebuilt from the allowed route, so PHP cannot dispatch something else.
+const CANONICAL = [
+    [BASE + "board/2?filter=status%3Aopen", BASE + "board/2"],
+    [BASE + "?controller=TaskViewController&action=show&task_id=9&project_id=2&notification_id=1",
+        BASE + "?controller=TaskViewController&action=show&task_id=9&project_id=2"],
+    [BASE + "search?search=foo&notification_id=1", BASE + "search?search=foo"],
+];
+for (const [href, canonical] of CANONICAL) {
+    test(`recovery is canonical: ${href.slice(BASE.length)}`, async () => {
+        const page = run({ href });
+        assert.equal(page.retry.href, canonical);
+        await page.fire("online");
+        assert.deepEqual(page.loads, [canonical]);
+    });
+}
+
+// Ambiguous URLs, where JS and PHP could read different values, go home.
+const AMBIGUOUS = [
+    // A short-URL path and a controller in the query both name a route.
+    BASE + "board/2?controller=WebNotificationController&action=redirect&notification_id=1",
+    BASE + "search?search=foo&controller=WebNotificationController",
+    BASE + "?controller=TaskViewController&action=show&task_id=9&controller=WebNotificationController&action=redirect&notification_id=1",
+    BASE + "?controller=TaskViewController&action=show&action=remove&task_id=9",
+    BASE + "?controller=TaskViewController&action=show&task_id=9&task_id=10",
+    BASE + "?controller=TaskViewController&action=show&task_id=abc",
+    BASE + "?controller[]=TaskViewController&action=show&task_id=9",
+    BASE + "search?search=a&search=b",
+];
+for (const href of AMBIGUOUS) {
+    test(`ambiguous ${href.slice(BASE.length)}: goes home`, async () => {
+        const page = run({ href });
+        assert.equal(page.retry.href, BASE);
+        await page.fire("online");
+        assert.deepEqual(page.loads, [BASE]);
+    });
+}

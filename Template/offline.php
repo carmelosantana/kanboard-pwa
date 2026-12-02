@@ -38,7 +38,7 @@
     <main>
         <h1><?= $this->text->e($appName) ?></h1>
         <p>You're offline</p>
-        <a href="">Retry</a>
+        <a href="<?= $this->text->e($basePath) ?>">Retry</a>
     </main>
     <script src="<?= $this->text->e($basePath) ?>plugins/Pwa/Assets/offline.js"></script>
 </body>

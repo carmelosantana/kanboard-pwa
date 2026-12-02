@@ -54,8 +54,9 @@ class OfflineTest extends Base
         $this->assertStringContainsString('<title>Team &amp; &lt;Board&gt;</title>', $body);
         $this->assertStringContainsString('<h1>Team &amp; &lt;Board&gt;</h1>', $body);
         $this->assertStringContainsString("You're offline", $body);
-        // Retry reloads the page that failed, not the base path (real-iPhone gate row 7, Kanboard #7742).
-        $this->assertStringContainsString('<a href="">Retry</a>', $body);
+        // Without the script, Retry goes home: the failed URL may be a signed-in GET action. offline.js swaps in
+        // the requested page only when it is a known read-only route.
+        $this->assertStringContainsString('<a href="'.$base.'">Retry</a>', $body);
         $this->assertStringContainsString('<meta name="pwa-offline-page" content="1">', $body);
         // The reconnect probe is the public manifest, never the signed-in page that failed.
         $this->assertStringContainsString(
