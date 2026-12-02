@@ -4,7 +4,8 @@
 
 - Reconnecting from the offline page goes only to a clean copy of a known read-only page (dashboard, projects, a board, a task, search or activity). Any other or ambiguous link goes to the home page, so an action link opened while offline is never sent again.
 - **Retry** goes to the home page when the offline page's script has not loaded.
-- When the browser refuses session storage, automatic reconnect waits five minutes instead of stopping for good.
+- When the browser refuses session storage, or cannot write to it, automatic reconnect waits five minutes instead of stopping for good or reloading in a loop.
+- The offline page's script is versioned and fetched fresh by the service worker, so an upgrade never keeps an older copy.
 
 ## [1.0.0] - 2026-12-02
 
