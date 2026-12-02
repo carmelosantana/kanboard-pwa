@@ -65,5 +65,19 @@ app to the home screen.
 | R8 | If you use 2FA: sign out, then sign in inside the app with the 6-digit code. You land on the dashboard. | | |
 | R9 | Rows 7 and 8 above (offline before and after logout) pass inside the installed app. | | |
 
+### Reconnect rows (added 2026-12-02 after row 7 failed, Kanboard #7742 c9855)
+
+Run these in the installed app, with the same install as R3.
+
+| # | Step | Pass/Fail | Notes |
+|---|---|---|---|
+| C1 | Turn on Airplane mode, then open Boards: "You're offline" shows with a **Retry** button. | | |
+| C2 | Turn Airplane mode off and wait. Within about 30 seconds the app reloads Boards by itself, with no tap. | | |
+| C3 | Repeat C1, then turn Airplane mode off and tap **Retry**: Boards loads, not the dashboard. | | |
+| C4 | Repeat C1, then swipe the app away. Turn Airplane mode off and reopen the app: it loads normally. | | |
+| C5 | Repeat C1, then send the app to the background, turn Airplane mode off and bring the app back: it reloads. | | |
+
+**Device record:** commit `______`, worker version `______` (Settings → Pwa, or `pwa-static-<version>`), device `______`, iOS `______`.
+
 Rows R3, R4 and R7 cover what the iOS Simulator lane cannot: the home-screen cookie jar, a relaunch, and the
 landscape safe areas. See `README.md` in this folder.

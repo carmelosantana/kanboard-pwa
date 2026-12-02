@@ -188,19 +188,44 @@ async function run() {
     });
 
     await step("offline", async () => {
-        try {
-            serverCommand(stop);
-            await waitFor(async () => (await httpStatus(base)) === 0, "the PHP server to stop");
-            await driver.navigate(route(base, "ProjectListController", "show"));
-            const body = await inPage(() => document.body.innerText);
-            assert.match(body, /You're offline/);
-            return { detail: "You're offline" };
-        } finally {
+        const projects = route(base, "ProjectListController", "show");
+        let restarted = false;
+        const restart = async () => {
             serverCommand(start);
+            restarted = true;
             await waitFor(async () => {
                 const status = await httpStatus(base);
                 return status >= 200 && status < 400;
             }, "the PHP server to restart");
+        };
+        try {
+            serverCommand(stop);
+            await waitFor(async () => (await httpStatus(base)) === 0, "the PHP server to stop");
+            await driver.navigate(projects);
+            // The worker's plain-text 503 also says "You're offline"; only the precached page has Retry.
+            const offline = await inPage(() => ({
+                text: document.body.innerText,
+                retry: document.querySelector("main a")?.textContent.trim() === "Retry",
+                script: Boolean(document.querySelector('script[src$="plugins/Pwa/Assets/offline.js"]')),
+            }));
+            assert.match(offline.text, /You're offline/);
+            assert.ok(offline.retry, "the precached offline page with its Retry link");
+            assert.ok(offline.script, "the reconnect script");
+
+            // Real-iPhone row 7: once the server is back, Retry (or the reconnect probe) loads the requested page.
+            await restart();
+            // The reconnect probe may already have reloaded the page; tap Retry only if it is still showing.
+            await inPage(() => {
+                if (document.querySelector('meta[name="pwa-offline-page"]')) document.querySelector("main a").click();
+                return true;
+            });
+            await waitFor(() => inPage(() => !/You're offline/.test(document.body.innerText)
+                && /controller=ProjectListController|\/projects/.test(location.href)), "the Projects page after Retry");
+            return { detail: "offline page, then Retry loads Projects" };
+        } finally {
+            if (!restarted) {
+                await restart();
+            }
         }
     });
 

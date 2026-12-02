@@ -120,12 +120,18 @@ async function rootRun() {
         await page.goto(ROOT + "?controller=DashboardController&action=show");
         const text = (await page.textContent("body")).replace(/\s+/g, " ").trim();
         assert.match(text, /You're offline/, "offline page shown");
+        assert.equal(await page.locator("main a").textContent(), "Retry", "the precached page, not the plain 503");
         pass("root: offline", text.slice(0, 80));
         await shot(page, "offline-desktop-light");
     } finally {
         execFileSync("docker", ["start", CONTAINER], { stdio: "ignore" });
         await waitFor200(ROOT);
     }
+    // Coming back online reloads the requested page by itself (real-iPhone row 7).
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await page.waitForFunction(() => !document.querySelector('meta[name="pwa-offline-page"]')
+        && /controller=DashboardController/.test(location.href), null, { timeout: 20_000 });
+    pass("root: reconnect", "online event reloads the dashboard");
 
     await page.goto(ROOT + "?controller=DashboardController&action=show");
     const logout = await page.$$eval("a[href]", links => links.map(a => a.getAttribute("href")).find(h => /logout/.test(h)));
@@ -136,15 +142,17 @@ async function rootRun() {
     }, logout);
     await page.waitForURL(/login/);
     await page.waitForLoadState("load");
-    // Logout drops every signed-in entry but keeps the precache (offline page and icon). Anything else left in the
+    // Logout drops every signed-in entry but keeps the precache (offline page, its reconnect script and the icon). Anything else left in the
     // cache must be a file the login page itself just loaded.
     const caches2 = await cacheState(page);
     assert.deepEqual(Object.keys(caches2), [CACHE], "one versioned cache after logout");
     const after = caches2[CACHE];
     const loginLoaded = new Set(await page.evaluate(() => performance.getEntriesByType("resource").map(e => e.name)));
-    const precached = u => u.includes(OFFLINE_QUERY) || u.endsWith("plugins/Pwa/Assets/icons/icon-192.png");
+    const precached = u => u.includes(OFFLINE_QUERY) || u.endsWith("plugins/Pwa/Assets/icons/icon-192.png")
+        || u.endsWith("plugins/Pwa/Assets/offline.js");
     assert.ok(after.some(u => u.includes(OFFLINE_QUERY)), "offline page survives logout");
     assert.ok(after.some(u => u.endsWith("plugins/Pwa/Assets/icons/icon-192.png")), "precached icon survives logout");
+    assert.ok(after.some(u => u.endsWith("plugins/Pwa/Assets/offline.js")), "reconnect script survives logout");
     const leftover = after.filter(u => !precached(u) && !loginLoaded.has(u));
     assert.deepEqual(leftover, [], "no signed-in entries survive logout");
     pass("root: logout", `${urls.length} entries before, ${after.length} after (precache + login page assets)`);
@@ -286,11 +294,19 @@ async function webkitRun() {
                 try {
                     await page.goto(ROOT + "?controller=DashboardController&action=show").catch(() => {});
                     assert.match((await page.textContent("body")).replace(/\s+/g, " "), /You're offline/, "webkit offline page");
+                    assert.equal(await page.locator("main a").textContent(), "Retry", "webkit precached offline page");
                     pass("webkit: offline", "You're offline");
                 } finally {
                     execFileSync("docker", ["start", CONTAINER], { stdio: "ignore" });
                     await waitFor200(ROOT);
                 }
+                // Row 7: Retry loads the requested page once the server is back (the probe may beat the tap).
+                await page.evaluate(() => {
+                    if (document.querySelector('meta[name="pwa-offline-page"]')) document.querySelector("main a").click();
+                });
+                await page.waitForFunction(() => !document.querySelector('meta[name="pwa-offline-page"]')
+                    && /controller=DashboardController/.test(location.href), null, { timeout: 20_000 });
+                pass("webkit: retry", "Retry loads the dashboard after reconnect");
 
                 const { cookies } = await ctx.storageState();
                 const remember = cookies.filter(c => c.name === "KB_RM");
