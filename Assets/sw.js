@@ -5,7 +5,7 @@ const BASE = __PWA_BASE__;
 const CACHE_PREFIX = "pwa-static-";
 const STATIC = CACHE_PREFIX + VERSION;
 const OFFLINE = BASE + "?controller=PwaController&action=offline&plugin=Pwa";
-const PRECACHE = [OFFLINE, BASE + "plugins/Pwa/Assets/icons/icon-192.png"];
+const PRECACHE = [OFFLINE, BASE + "plugins/Pwa/Assets/offline.js", BASE + "plugins/Pwa/Assets/icons/icon-192.png"];
 const escapedBase = BASE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const STATIC_PATH = new RegExp("^" + escapedBase + "(?:assets/|plugins/[^/]+/Assets/)");
 

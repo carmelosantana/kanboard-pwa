@@ -3,6 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="pwa-offline-page" content="1">
     <title><?= $this->text->e($appName) ?></title>
     <style>
         :root {
@@ -35,7 +36,8 @@
     <main>
         <h1><?= $this->text->e($appName) ?></h1>
         <p>You're offline</p>
-        <a href="<?= $this->text->e($basePath) ?>">Retry</a>
+        <a href="">Retry</a>
     </main>
+    <script src="<?= $this->text->e($basePath) ?>plugins/Pwa/Assets/offline.js"></script>
 </body>
 </html>

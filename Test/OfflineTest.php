@@ -54,7 +54,12 @@ class OfflineTest extends Base
         $this->assertStringContainsString('<title>Team &amp; &lt;Board&gt;</title>', $body);
         $this->assertStringContainsString('<h1>Team &amp; &lt;Board&gt;</h1>', $body);
         $this->assertStringContainsString("You're offline", $body);
-        $this->assertStringContainsString('<a href="'.$base.'">Retry</a>', $body);
+        // Retry reloads the page that failed, not the base path (real-iPhone gate row 7, Kanboard #7742).
+        $this->assertStringContainsString('<a href="">Retry</a>', $body);
+        $this->assertStringContainsString('<meta name="pwa-offline-page" content="1">', $body);
+        // The CSP forbids inline script, so the reconnect logic is a precached file.
+        $this->assertStringContainsString('<script src="'.$base.'plugins/Pwa/Assets/offline.js"></script>', $body);
+        $this->assertSame(0, preg_match('~<script(?![^>]*\bsrc=)~', $body));
 
         $this->assertSame(1, preg_match('~<style>(.*?)</style>~s', $body, $style));
         $this->assertStringContainsString('color-scheme: light dark', $style[1]);

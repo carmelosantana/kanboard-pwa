@@ -44,6 +44,11 @@ function worker({ network = response("stylesheet", "text/css"), entries = [] } =
             return {
                 match: async request => entries.get(cacheKey(request)),
                 put: async (request, value) => entries.set(cacheKey(request), value),
+                addAll: async urls => {
+                    for (const url of urls) {
+                        entries.set(cacheKey(url), response(url, "text/plain"));
+                    }
+                },
             };
         },
         async match(request, { cacheName } = {}) {
@@ -73,6 +78,7 @@ function worker({ network = response("stylesheet", "text/css"), entries = [] } =
         self: {
             location: { origin: ORIGIN },
             clients: { claim: async () => {} },
+            skipWaiting: async () => {},
             addEventListener: (type, handler) => handlers.set(type, handler),
         },
     }, { filename: "sw.js" });
@@ -99,6 +105,15 @@ function worker({ network = response("stylesheet", "text/css"), entries = [] } =
         }),
     };
 }
+
+test("install precaches the offline page, its reconnect script and the icon", async () => {
+    const sw = worker();
+    await sw.dispatch("install", {});
+
+    for (const url of [OFFLINE, ICON, BASE + "plugins/Pwa/Assets/offline.js"]) {
+        assert.ok(await sw.caches.match(url, { cacheName: STATIC }), url + " is precached");
+    }
+});
 
 test("navigation uses the network and stores no signed-in page", async () => {
     const page = response("signed-in page", "text/html");
