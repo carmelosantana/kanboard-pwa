@@ -43,7 +43,7 @@ class WorkerEndpointTest extends Base
         $this->assertArrayNotHasKey('service-worker-allowed', $headers);
 
         $body = (new ReflectionProperty(Response::class, 'httpBody'))->getValue($response);
-        $this->assertStringContainsString('const VERSION = "0.2.0";', $body);
+        $this->assertStringContainsString('const VERSION = "1.0.0";', $body);
         $this->assertStringContainsString('const BASE = '.json_encode($base, JSON_UNESCAPED_SLASHES).';', $body);
         $this->assertStringNotContainsString('__PWA_VERSION__', $body);
         $this->assertStringNotContainsString('__PWA_BASE__', $body);
