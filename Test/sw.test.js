@@ -8,7 +8,7 @@ const BASE = "/kanboard/";
 const { version: VERSION } = require("../plugin.json");
 // Cache names carry the install's base path, since Cache Storage is origin-wide and two installs can share a host.
 // The prefix is not "pwa-static-", which pre-1.0 workers delete on activation.
-const STATIC = "pwa-cache-1.0.0:" + BASE;
+const STATIC = "pwa-cache-1.0.1:" + BASE;
 const OLD_STATIC = "pwa-cache-0.9.0:" + BASE;
 const LEGACY_STATIC = "pwa-static-0.2.0";
 const OTHER_INSTALL = "pwa-cache-0.9.0:/other/";

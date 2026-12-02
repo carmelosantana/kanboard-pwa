@@ -10,7 +10,7 @@ use Kanboard\Plugin\Pwa\Service\ThemeColors;
 
 class Plugin extends Base
 {
-    public const VERSION = '1.0.0';
+    public const VERSION = '1.0.1';
 
     public function initialize(): void
     {
