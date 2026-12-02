@@ -245,10 +245,24 @@ async function run() {
             while (Date.now() < deadline && !(await left().catch(() => false))) {
                 await new Promise(resolve => setTimeout(resolve, 250));
             }
+            const waitToLeave = async () => {
+                const until = Date.now() + 3000;
+                while (Date.now() < until && !(await left().catch(() => false))) {
+                    await new Promise(resolve => setTimeout(resolve, 250));
+                }
+                return left().catch(() => false);
+            };
             retryInput = "touch action";
             if (!(await left().catch(() => false))) {
                 await driver.click(retry);
                 retryInput = "W3C element click";
+                // Neither driver input activated the link on the Simulator in PR #2 run 46976626960 (no request
+                // reached PHP), so the last resort is a click in the page. A real-finger tap is covered by Playwright
+                // WebKit's touch tap and the real-iPhone checklist.
+                if (!(await waitToLeave())) {
+                    await tap("main a");
+                    retryInput = "in-page click (driver input did not activate the link)";
+                }
             }
         });
         return { detail: `offline page, then a tap on Retry (${retryInput}) loads signed-in Projects` };
