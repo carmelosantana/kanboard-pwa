@@ -6,8 +6,11 @@ const vm = require("node:vm");
 const ORIGIN = "https://kb.test";
 const BASE = "/kanboard/";
 const { version: VERSION } = require("../plugin.json");
-const STATIC = "pwa-static-1.0.0";
-const OLD_STATIC = "pwa-static-0.1.0";
+// Cache names carry the install's base path: Cache Storage is origin-wide, and two installs can share a host.
+const STATIC = "pwa-static-1.0.0:" + BASE;
+const OLD_STATIC = "pwa-static-0.9.0:" + BASE;
+const LEGACY_STATIC = "pwa-static-0.2.0";
+const OTHER_INSTALL = "pwa-static-0.9.0:/other/";
 const OFFLINE = BASE + "?controller=PwaController&action=offline&plugin=Pwa";
 const ICON = BASE + "plugins/Pwa/Assets/icons/icon-192.png";
 const TASK_PAGE = BASE + "?controller=TaskViewController&action=show";
@@ -189,14 +192,27 @@ for (const contentType of ["text/html; charset=utf-8", "application/json"]) {
     });
 }
 
-test("activate deletes only older Pwa caches", async () => {
+test("activate deletes only this install's older Pwa caches", async () => {
     const sw = worker({
-        entries: [[OLD_STATIC, new Map()], [STATIC, new Map()], ["other-app", new Map()]],
+        entries: [
+            [OLD_STATIC, new Map()], [LEGACY_STATIC, new Map()], [STATIC, new Map()],
+            [OTHER_INSTALL, new Map()], ["other-app", new Map()],
+        ],
     });
 
     await sw.dispatch("activate");
 
-    assert.deepEqual(await sw.caches.keys(), [STATIC, "other-app"]);
+    assert.deepEqual(await sw.caches.keys(), [STATIC, OTHER_INSTALL, "other-app"]);
+});
+
+test("logout leaves another install's cache on the same host alone", async () => {
+    const other = new Map([["https://kb.test/other/x", response("x", "text/plain")]]);
+    const sw = worker({ entries: [[OTHER_INSTALL, other], [STATIC, new Map()]] });
+
+    await sw.dispatch("message", { data: { type: "logout" } });
+
+    assert.ok((await sw.caches.keys()).includes(OTHER_INSTALL));
+    assert.equal(other.size, 1);
 });
 
 test("logout purges cached assets and restores the precache while offline", async () => {
