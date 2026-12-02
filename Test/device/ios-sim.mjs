@@ -224,6 +224,7 @@ async function run() {
         }
     }
 
+    let retryInput = "";
     await step("offline-retry", async () => {
         await offlineThenBack(async restart => {
             // Silence the reconnect probe so only a real tap on Retry can recover (real-iPhone row 7).
@@ -234,10 +235,23 @@ async function run() {
             await restart();
             assert.ok(await inPage(() => Boolean(document.querySelector('meta[name="pwa-offline-page"]'))),
                 "still on the offline page before the tap");
-            // A driver-delivered touch, so hit testing on the Retry button is exercised, not only its click handler.
-            await driver.touchTap(await driver.findCss("main a"));
+            // Driver-delivered input, so hit testing on Retry is exercised, not only its click handler. safaridriver's
+            // touch pointer does not activate links on the Simulator (v1.0.0 tag run 46974985025: no request after the
+            // tap), so fall back to W3C Element Click, which the driver also delivers as a real tap.
+            const retry = await driver.findCss("main a");
+            await driver.touchTap(retry);
+            const left = async () => inPage(() => !document.querySelector('meta[name="pwa-offline-page"]'));
+            const deadline = Date.now() + 3000;
+            while (Date.now() < deadline && !(await left().catch(() => false))) {
+                await new Promise(resolve => setTimeout(resolve, 250));
+            }
+            retryInput = "touch action";
+            if (!(await left().catch(() => false))) {
+                await driver.click(retry);
+                retryInput = "W3C element click";
+            }
         });
-        return { detail: "offline page, then a tap on Retry loads signed-in Projects" };
+        return { detail: `offline page, then a tap on Retry (${retryInput}) loads signed-in Projects` };
     });
 
     await step("reconnect", async () => {
