@@ -3,63 +3,108 @@ const fs = require("node:fs");
 const test = require("node:test");
 const vm = require("node:vm");
 
-const HREF = "https://kb.test/kanboard/projects";
+const BASE = "https://kb.test/kanboard/";
+const PROBE = BASE + "?controller=PwaController&action=manifest&plugin=Pwa";
+const PROJECTS = BASE + "projects";
+const ACTION = BASE + "?controller=TaskViewController&action=toggle&task_id=1&csrf_token=abc";
 const source = fs.readFileSync(`${__dirname}/../Assets/offline.js`, "utf8");
 
-// Runs Assets/offline.js against fakes. `probe` decides how each fetch settles: "ok", "fail" or "hold" (pending).
-function run({ offlinePage = true, probe = "ok", now = 100_000, storage = {} } = {}) {
+// Runs Assets/offline.js against fakes. `probe` decides how each fetch settles: "ok", "fail" or "hold" (pending
+// until aborted or settled by the test).
+function run({
+    href = PROJECTS, offlinePage = true, probe = "ok", now = 1_000_000, storage = {}, storageThrows = false,
+    navigationType = "navigate",
+} = {}) {
     const windowListeners = new Map();
     const documentListeners = new Map();
-    const timers = [];
+    const timers = new Map();
+    let nextTimer = 1;
     const fetches = [];
     const held = [];
-    let reloads = 0;
+    const loads = [];
+    const retry = { href: "" };
+    const metas = {
+        'meta[name="pwa-offline-page"]': offlinePage ? {} : null,
+        'meta[name="pwa-probe"]': { content: PROBE },
+        'meta[name="pwa-home"]': { content: BASE },
+        "main a": retry,
+    };
     const state = {
         document: {
             visibilityState: "visible",
-            querySelector: selector => selector === 'meta[name="pwa-offline-page"]' && offlinePage ? {} : null,
+            querySelector: selector => metas[selector] ?? null,
             addEventListener: (type, handler) => documentListeners.set(type, handler),
+        },
+    };
+    const url = new URL(href);
+    const storageApi = {
+        getItem: key => {
+            if (storageThrows) throw new Error("denied");
+            return storage[key] ?? null;
+        },
+        setItem: (key, value) => {
+            if (storageThrows) throw new Error("denied");
+            storage[key] = String(value);
         },
     };
     vm.runInNewContext(source, {
         document: state.document,
-        location: { href: HREF, reload: () => { reloads += 1; } },
+        location: {
+            href,
+            search: url.search,
+            reload: () => loads.push(href),
+            replace: target => loads.push(target),
+        },
+        URL,
+        AbortController,
         addEventListener: (type, handler) => windowListeners.set(type, handler),
-        fetch: (url, options) => {
-            fetches.push({ url, options });
+        fetch: (target, options) => {
+            fetches.push({ target, options });
             if (probe === "fail") {
                 return Promise.reject(new TypeError("Load failed"));
             }
             if (probe === "hold") {
-                return new Promise((resolve, reject) => held.push({ resolve, reject }));
+                return new Promise((resolve, reject) => {
+                    held.push({ resolve, reject });
+                    options.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+                });
             }
-            return Promise.resolve({ status: 200 });
+            return Promise.resolve({ type: "opaqueredirect", status: 0 });
         },
-        setTimeout: (handler, delay) => timers.push({ handler, delay }) ,
-        clearTimeout: () => {},
-        sessionStorage: {
-            getItem: key => storage[key] ?? null,
-            setItem: (key, value) => { storage[key] = String(value); },
+        setTimeout: (handler, delay) => {
+            const id = nextTimer++;
+            timers.set(id, { handler, delay });
+            return id;
         },
+        clearTimeout: id => timers.delete(id),
+        sessionStorage: storageApi,
+        performance: { getEntriesByType: () => [{ type: navigationType }] },
         Date: { now: () => now },
     }, { filename: "offline.js" });
 
     const settle = () => new Promise(resolve => setImmediate(resolve));
+    const pending = () => [...timers.values()];
     return {
         state,
         fetches,
         held,
-        timers,
+        loads,
+        retry,
         storage,
-        reloads: () => reloads,
+        pending,
         windowListeners,
         documentListeners,
         async fire(type) {
             (windowListeners.get(type) ?? documentListeners.get(type))?.({ type });
             await settle();
         },
-        async tick() {
-            timers.shift()?.handler();
+        // Runs the earliest pending timer with the given delay (or any, if no delay is given).
+        async tick(delay) {
+            const entry = [...timers.entries()].find(([, t]) => delay === undefined || t.delay === delay);
+            if (entry) {
+                timers.delete(entry[0]);
+                entry[1].handler();
+            }
             await settle();
         },
         settle,
@@ -71,33 +116,72 @@ test("does nothing on a normal page", async () => {
     await page.settle();
 
     assert.equal(page.windowListeners.size + page.documentListeners.size, 0);
-    assert.equal(page.timers.length, 0);
+    assert.equal(page.pending().length, 0);
     assert.equal(page.fetches.length, 0);
 });
 
-test("coming back online probes the requested page outside the navigation path and reloads", async () => {
+test("does nothing when the offline page is opened directly", async () => {
+    const page = run({ href: BASE + "?controller=PwaController&action=offline&plugin=Pwa" });
+    await page.fire("online");
+
+    assert.equal(page.fetches.length, 0);
+    assert.deepEqual(page.loads, []);
+});
+
+test("the probe is a side-effect-free request: the manifest, no cookies, no redirects", async () => {
     const page = run();
     await page.fire("online");
 
     assert.equal(page.fetches.length, 1);
-    assert.equal(page.fetches[0].url, HREF);
-    assert.deepEqual({ ...page.fetches[0].options }, { cache: "no-store", credentials: "same-origin" });
-    assert.equal(page.reloads(), 1);
-    assert.equal(page.storage["pwa-reconnect"], "100000");
+    assert.equal(page.fetches[0].target, PROBE);
+    const { cache, credentials, redirect, signal } = page.fetches[0].options;
+    assert.deepEqual({ cache, credentials, redirect }, { cache: "no-store", credentials: "omit", redirect: "manual" });
+    assert.ok(signal, "the probe can be aborted");
+    assert.deepEqual(page.loads, [PROJECTS], "the requested read-only page reloads");
+});
+
+test("an action URL is never replayed: recovery and Retry go to the home page", async () => {
+    const page = run({ href: ACTION });
+    assert.equal(page.retry.href, BASE, "Retry points home");
+
+    await page.fire("online");
+
+    assert.deepEqual(page.loads, [BASE]);
+});
+
+test("a read-only page keeps Retry on the requested page", () => {
+    const page = run();
+    assert.equal(page.retry.href, PROJECTS);
 });
 
 test("a failed probe keeps the page and retries with backoff up to 30 s", async () => {
     const page = run({ probe: "fail" });
-    assert.equal(page.timers[0].delay, 3000, "a first check is scheduled on load");
-
-    const delays = [];
+    const delays = [page.pending()[0].delay];
     for (let i = 0; i < 6; i += 1) {
         await page.tick();
-        delays.push(page.timers[0].delay);
+        const deadline = page.pending().find(t => t.delay === 5000);
+        assert.equal(deadline, undefined, "no deadline timer is left behind");
+        delays.push(page.pending()[0].delay);
     }
 
-    assert.equal(page.reloads(), 0);
-    assert.deepEqual(delays, [6000, 12000, 24000, 30000, 30000, 30000]);
+    assert.deepEqual(page.loads, []);
+    assert.deepEqual(delays, [3000, 6000, 12000, 24000, 30000, 30000, 30000]);
+});
+
+test("a stalled probe is aborted after 5 s, so a later probe can recover", async () => {
+    const page = run({ probe: "hold" });
+    await page.fire("online");
+    assert.equal(page.fetches.length, 1);
+
+    await page.tick(5000);
+    assert.equal(page.pending().length, 1, "one retry is scheduled after the abort");
+
+    page.held.length = 0;
+    await page.fire("pageshow");
+    assert.equal(page.fetches.length, 2, "a new probe starts");
+    page.held[0].resolve({ type: "opaqueredirect", status: 0 });
+    await page.settle();
+    assert.deepEqual(page.loads, [PROJECTS]);
 });
 
 test("returning to the foreground probes; going to the background does not", async () => {
@@ -110,28 +194,46 @@ test("returning to the foreground probes; going to the background does not", asy
     page.state.document.visibilityState = "visible";
     await page.fire("visibilitychange");
     assert.equal(page.fetches.length, 1);
+    assert.equal(page.pending().filter(t => t.delay !== 5000).length, 1, "one retry timer, not one per event");
 
     await page.fire("pageshow");
     assert.equal(page.fetches.length, 2);
+    assert.equal(page.pending().filter(t => t.delay !== 5000).length, 1);
 });
 
 test("only one probe runs at a time", async () => {
     const page = run({ probe: "hold" });
     await page.fire("online");
     await page.fire("online");
-    await page.fire("pageshow");
 
     assert.equal(page.fetches.length, 1);
-    page.held[0].resolve({ status: 200 });
+    page.held[0].resolve({ type: "opaqueredirect", status: 0 });
     await page.settle();
-    assert.equal(page.reloads(), 1);
+    assert.equal(page.loads.length, 1);
 });
 
 test("a reload within 10 s of the last one waits instead of looping", async () => {
-    const page = run({ storage: { "pwa-reconnect": "95000" } });
+    const page = run({ storage: { "pwa-reconnect": JSON.stringify({ at: 995_000, count: 1 }) } });
     await page.fire("online");
 
-    assert.equal(page.fetches.length, 1);
-    assert.equal(page.reloads(), 0);
-    assert.ok(page.timers.length > 0, "a later check is scheduled");
+    assert.deepEqual(page.loads, []);
+    assert.ok(page.pending().length > 0, "a later check is scheduled");
+});
+
+test("after 5 automatic reloads in 5 minutes only Retry is left", async () => {
+    const page = run({ storage: { "pwa-reconnect": JSON.stringify({ at: 900_000, count: 5 }) } });
+    await page.fire("online");
+
+    assert.deepEqual(page.loads, []);
+    assert.equal(page.pending().length, 0, "no more automatic checks");
+});
+
+test("without session storage, a page that was itself a reload does not reload again", async () => {
+    const reloaded = run({ storageThrows: true, navigationType: "reload" });
+    await reloaded.fire("online");
+    assert.deepEqual(reloaded.loads, []);
+
+    const fresh = run({ storageThrows: true });
+    await fresh.fire("online");
+    assert.deepEqual(fresh.loads, [PROJECTS]);
 });

@@ -4,6 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="pwa-offline-page" content="1">
+    <meta name="pwa-probe" content="<?= $this->text->e($this->url->to('PwaController', 'manifest', ['plugin' => 'Pwa'])) ?>">
+    <meta name="pwa-home" content="<?= $this->text->e($basePath) ?>">
     <title><?= $this->text->e($appName) ?></title>
     <style>
         :root {
