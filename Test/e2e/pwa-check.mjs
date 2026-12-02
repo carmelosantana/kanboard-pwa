@@ -18,7 +18,7 @@ const SHOTS = new URL("shots/", import.meta.url).pathname;
 const STATIC_PATH = base => new RegExp("^" + new URL(base).pathname + "(?:assets/|plugins/[^/]+/Assets/)");
 const OFFLINE_QUERY = "controller=PwaController&action=offline&plugin=Pwa";
 const VERSION = JSON.parse(readFileSync(new URL("../../plugin.json", import.meta.url), "utf8")).version;
-const CACHE = "pwa-static-" + VERSION;
+const CACHE = "pwa-static-" + VERSION + ":/";
 const IOS_STEPS = ["Tap the Share button.", "Choose Add to Home Screen.", "Tap Add."];
 
 const pass = (label, detail = "") => console.log("PASS", label, detail);
@@ -131,7 +131,7 @@ async function rootRun() {
     await page.evaluate(() => window.dispatchEvent(new Event("online")));
     await page.waitForFunction(() => !document.querySelector('meta[name="pwa-offline-page"]')
         && /controller=DashboardController/.test(location.href), null, { timeout: 20_000 });
-    pass("root: reconnect", "online event reloads the dashboard");
+    pass("root: reconnect", "the online event reloads the dashboard with no tap");
 
     await page.goto(ROOT + "?controller=DashboardController&action=show");
     const logout = await page.$$eval("a[href]", links => links.map(a => a.getAttribute("href")).find(h => /logout/.test(h)));
@@ -300,13 +300,16 @@ async function webkitRun() {
                     execFileSync("docker", ["start", CONTAINER], { stdio: "ignore" });
                     await waitFor200(ROOT);
                 }
-                // Row 7: Retry loads the requested page once the server is back (the probe may beat the tap).
-                await page.evaluate(() => {
-                    if (document.querySelector('meta[name="pwa-offline-page"]')) document.querySelector("main a").click();
-                });
+                // Row 7: with the reconnect probe silenced, only a real tap on Retry can load the requested page.
+                assert.ok(await page.evaluate(() => {
+                    window.fetch = () => Promise.reject(new TypeError("probe disabled for the Retry check"));
+                    return Boolean(document.querySelector('meta[name="pwa-offline-page"]'));
+                }), "still on the offline page before the tap");
+                await page.locator("main a").tap();
                 await page.waitForFunction(() => !document.querySelector('meta[name="pwa-offline-page"]')
-                    && /controller=DashboardController/.test(location.href), null, { timeout: 20_000 });
-                pass("webkit: retry", "Retry loads the dashboard after reconnect");
+                    && /controller=DashboardController/.test(location.href)
+                    && Boolean(document.querySelector('[data-slot="tab"]')), null, { timeout: 20_000 });
+                pass("webkit: retry", "a tap on Retry loads the signed-in dashboard");
 
                 const { cookies } = await ctx.storageState();
                 const remember = cookies.filter(c => c.name === "KB_RM");

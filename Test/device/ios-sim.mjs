@@ -187,7 +187,9 @@ async function run() {
             "the iOS install dialog");
     });
 
-    await step("offline", async () => {
+    // Stops PHP, opens Projects (the offline page answers), runs `recover` with the server back, then checks that
+    // signed-in Projects loaded.
+    async function offlineThenBack(recover) {
         const projects = route(base, "ProjectListController", "show");
         let restarted = false;
         const restart = async () => {
@@ -211,22 +213,41 @@ async function run() {
             assert.match(offline.text, /You're offline/);
             assert.ok(offline.retry, "the precached offline page with its Retry link");
             assert.ok(offline.script, "the reconnect script");
-
-            // Real-iPhone row 7: once the server is back, Retry (or the reconnect probe) loads the requested page.
-            await restart();
-            // The reconnect probe may already have reloaded the page; tap Retry only if it is still showing.
-            await inPage(() => {
-                if (document.querySelector('meta[name="pwa-offline-page"]')) document.querySelector("main a").click();
-                return true;
-            });
-            await waitFor(() => inPage(() => !/You're offline/.test(document.body.innerText)
-                && /controller=ProjectListController|\/projects/.test(location.href)), "the Projects page after Retry");
-            return { detail: "offline page, then Retry loads Projects" };
+            await recover(restart);
+            await waitFor(() => inPage(() => !document.querySelector('meta[name="pwa-offline-page"]')
+                && /controller=ProjectListController|\/projects/.test(location.href)
+                && Boolean(document.querySelector('[data-slot="tab"]'))), "signed-in Projects");
         } finally {
             if (!restarted) {
                 await restart();
             }
         }
+    }
+
+    await step("offline-retry", async () => {
+        await offlineThenBack(async restart => {
+            // Silence the reconnect probe so only a real tap on Retry can recover (real-iPhone row 7).
+            await inPage(() => {
+                window.fetch = () => Promise.reject(new TypeError("probe disabled for the Retry check"));
+                return true;
+            });
+            await restart();
+            assert.ok(await inPage(() => Boolean(document.querySelector('meta[name="pwa-offline-page"]'))),
+                "still on the offline page before the tap");
+            await tap("main a");
+        });
+        return { detail: "offline page, then a tap on Retry loads signed-in Projects" };
+    });
+
+    await step("reconnect", async () => {
+        await offlineThenBack(async restart => {
+            await restart();
+            await inPage(() => {
+                window.dispatchEvent(new Event("online"));
+                return true;
+            });
+        });
+        return { detail: "the online event reloads signed-in Projects with no tap" };
     });
 
     await step("remember-me", async () => {
