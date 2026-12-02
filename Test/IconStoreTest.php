@@ -134,6 +134,37 @@ class IconStoreTest extends Base
         $this->assertGreaterThan(240, $blue['blue']);
     }
 
+    public function testRotatesLargeJpegsWithoutASecondFullSizeBitmap(): void
+    {
+        // Codex review 2026-12-02: imagerotate() on the decoded upload doubled peak memory (a 4096 px JPEG within the
+        // upload limits needs 64 MiB decoded). Scaling to icon size first keeps one full-size bitmap at most.
+        $original = imagecreatetruecolor(4096, 4096);
+        imagefilledrectangle($original, 0, 0, 2047, 4095, 0xff0000);
+        $path = $this->directory.'/upload';
+        $this->assertTrue(imagejpeg($original, $path, 50));
+        unset($original);
+        $exif = "Exif\0\0".'II'.pack('vVvvvVvvV', 42, 8, 1, 0x0112, 3, 1, 6, 0, 0);
+        $jpeg = file_get_contents($path);
+        file_put_contents($path, substr_replace($jpeg, "\xff\xe1".pack('n', strlen($exif) + 2).$exif, 2, 0));
+
+        // GD allocates outside PHP's memory manager, so measure the process: reset its peak RSS, then read VmHWM.
+        if (!is_writable('/proc/self/clear_refs')) {
+            $this->markTestSkipped('Needs Linux /proc to measure peak RSS.');
+        }
+        $kib = static fn (string $field): int =>
+            preg_match('/^'.$field.':\s+(\d+) kB/m', file_get_contents('/proc/self/status'), $m) ? (int) $m[1] : 0;
+        file_put_contents('/proc/self/clear_refs', '5');
+        $before = $kib('VmRSS');
+        $this->container['pwaIconStore']->save($path);
+        $peak = ($kib('VmHWM') - $before) * 1024;
+
+        $fullBitmap = 4096 * 4096 * 4;
+        $this->assertGreaterThan($fullBitmap / 2, $peak, 'the decode is measured, so this test can fail');
+        $this->assertLessThan((int) ($fullBitmap * 1.5), $peak);
+        $icon = imagecreatefrompng($this->directory.'/pwa/icon-512.png');
+        $this->assertGreaterThan(240, imagecolorsforindex($icon, imagecolorat($icon, 256, 128))['red']);
+    }
+
     public function testClearsIconVersionWhenAReplacementWriteThrows(): void
     {
         $this->assertTrue($this->container['configModel']->save(['pwa_icon_version' => '123456abcdef']));

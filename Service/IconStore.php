@@ -34,6 +34,8 @@ final class IconStore
         if ($source === false) {
             throw new InvalidArgumentException('Upload a PNG or JPEG image.');
         }
+        // Scale to the largest icon before rotating, so a rotation never holds a second full-size bitmap.
+        $source = $this->scaleDown($source, max(self::SIZES));
         if ($info[2] === IMAGETYPE_JPEG) {
             $prefix = @file_get_contents($path, false, null, 0, 65536);
             $source = $this->orientJpeg($source, $this->jpegOrientation($prefix ?: ''));
@@ -227,6 +229,23 @@ final class IconStore
         }
 
         return 1;
+    }
+
+    private function scaleDown(GdImage $image, int $limit): GdImage
+    {
+        $width = imagesx($image);
+        $height = imagesy($image);
+        if (max($width, $height) <= $limit) {
+            return $image;
+        }
+
+        $scale = $limit / max($width, $height);
+        $scaled = imagecreatetruecolor(max(1, (int) round($width * $scale)), max(1, (int) round($height * $scale)));
+        imagealphablending($scaled, false);
+        imagesavealpha($scaled, true);
+        imagecopyresampled($scaled, $image, 0, 0, 0, 0, imagesx($scaled), imagesy($scaled), $width, $height);
+
+        return $scaled;
     }
 
     private function orientJpeg(GdImage $image, int $orientation): GdImage
