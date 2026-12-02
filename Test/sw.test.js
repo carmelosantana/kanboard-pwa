@@ -37,6 +37,7 @@ function worker({ network = response("stylesheet", "text/css"), entries = [] } =
     const handlers = new Map();
     const storage = new Map(entries);
     const requests = [];
+    const addAllRequests = [];
     const cacheKey = request => typeof request === "string"
         ? new URL(request, ORIGIN).href
         : request.url;
@@ -49,9 +50,10 @@ function worker({ network = response("stylesheet", "text/css"), entries = [] } =
             return {
                 match: async request => entries.get(cacheKey(request)),
                 put: async (request, value) => entries.set(cacheKey(request), value),
-                addAll: async urls => {
-                    for (const url of urls) {
-                        entries.set(cacheKey(url), response(url, "text/plain"));
+                addAll: async requests => {
+                    for (const request of requests) {
+                        addAllRequests.push(request);
+                        entries.set(cacheKey(request), response(cacheKey(request), "text/plain"));
                     }
                 },
             };
@@ -71,6 +73,7 @@ function worker({ network = response("stylesheet", "text/css"), entries = [] } =
     };
     vm.runInNewContext(source, {
         Response,
+        Request,
         URL,
         caches,
         fetch: async request => {
@@ -104,6 +107,7 @@ function worker({ network = response("stylesheet", "text/css"), entries = [] } =
     return {
         caches,
         requests,
+        addAllRequests,
         dispatch,
         request: (path, options) => dispatch("fetch", {
             request: { url: cacheKey(path), method: "GET", mode: "same-origin", ...options },
@@ -115,8 +119,15 @@ test("install precaches the offline page, its reconnect script and the icon", as
     const sw = worker();
     await sw.dispatch("install", {});
 
-    for (const url of [OFFLINE, ICON, BASE + "plugins/Pwa/Assets/offline.js"]) {
+    // The script URL carries the version, so an upgrade can never reuse an older script.
+    for (const url of [OFFLINE, ICON, BASE + "plugins/Pwa/Assets/offline.js?v=" + VERSION]) {
         assert.ok(await sw.caches.match(url, { cacheName: STATIC }), url + " is precached");
+    }
+    // Precache fetches bypass the HTTP cache, so a still-fresh response from an older version is not copied in.
+    assert.equal(sw.addAllRequests.length, 3);
+    for (const request of sw.addAllRequests) {
+        assert.ok(request instanceof Request, "precache entries are Request objects");
+        assert.equal(request.cache, "reload", request.url);
     }
 });
 

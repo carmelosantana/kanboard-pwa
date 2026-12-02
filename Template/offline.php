@@ -40,6 +40,6 @@
         <p>You're offline</p>
         <a href="<?= $this->text->e($basePath) ?>">Retry</a>
     </main>
-    <script src="<?= $this->text->e($basePath) ?>plugins/Pwa/Assets/offline.js"></script>
+    <script src="<?= $this->text->e($basePath) ?>plugins/Pwa/Assets/offline.js?v=<?= $this->text->e(\Kanboard\Plugin\Pwa\Plugin::VERSION) ?>"></script>
 </body>
 </html>

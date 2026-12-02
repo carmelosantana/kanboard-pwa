@@ -208,7 +208,7 @@ async function run() {
             const offline = await inPage(() => ({
                 text: document.body.innerText,
                 retry: document.querySelector("main a")?.textContent.trim() === "Retry",
-                script: Boolean(document.querySelector('script[src$="plugins/Pwa/Assets/offline.js"]')),
+                script: Boolean(document.querySelector('script[src*="plugins/Pwa/Assets/offline.js?v="]')),
             }));
             assert.match(offline.text, /You're offline/);
             assert.ok(offline.retry, "the precached offline page with its Retry link");

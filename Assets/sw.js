@@ -8,12 +8,18 @@ const CACHE_PREFIX = "pwa-cache-";
 const SCOPE_SUFFIX = ":" + BASE;
 const STATIC = CACHE_PREFIX + VERSION + SCOPE_SUFFIX;
 const OFFLINE = BASE + "?controller=PwaController&action=offline&plugin=Pwa";
-const PRECACHE = [OFFLINE, BASE + "plugins/Pwa/Assets/offline.js", BASE + "plugins/Pwa/Assets/icons/icon-192.png"];
+// offline.js is versioned like the offline page's script tag, and precache fetches bypass the HTTP cache, so an
+// upgrade never copies in an older script.
+const PRECACHE = [
+    OFFLINE,
+    BASE + "plugins/Pwa/Assets/offline.js?v=" + VERSION,
+    BASE + "plugins/Pwa/Assets/icons/icon-192.png",
+];
 const escapedBase = BASE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const STATIC_PATH = new RegExp("^" + escapedBase + "(?:assets/|plugins/[^/]+/Assets/)");
 
 self.addEventListener("install", event => {
-    event.waitUntil(caches.open(STATIC).then(cache => cache.addAll(PRECACHE)).then(() => self.skipWaiting()));
+    event.waitUntil(caches.open(STATIC).then(cache => cache.addAll(PRECACHE.map(url => new Request(new URL(url, self.location.origin), { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", event => {

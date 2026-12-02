@@ -149,10 +149,10 @@ async function rootRun() {
     const after = caches2[CACHE];
     const loginLoaded = new Set(await page.evaluate(() => performance.getEntriesByType("resource").map(e => e.name)));
     const precached = u => u.includes(OFFLINE_QUERY) || u.endsWith("plugins/Pwa/Assets/icons/icon-192.png")
-        || u.endsWith("plugins/Pwa/Assets/offline.js");
+        || u.includes("plugins/Pwa/Assets/offline.js?v=");
     assert.ok(after.some(u => u.includes(OFFLINE_QUERY)), "offline page survives logout");
     assert.ok(after.some(u => u.endsWith("plugins/Pwa/Assets/icons/icon-192.png")), "precached icon survives logout");
-    assert.ok(after.some(u => u.endsWith("plugins/Pwa/Assets/offline.js")), "reconnect script survives logout");
+    assert.ok(after.some(u => u.includes("plugins/Pwa/Assets/offline.js?v=")), "reconnect script survives logout");
     const leftover = after.filter(u => !precached(u) && !loginLoaded.has(u));
     assert.deepEqual(leftover, [], "no signed-in entries survive logout");
     pass("root: logout", `${urls.length} entries before, ${after.length} after (precache + login page assets)`);

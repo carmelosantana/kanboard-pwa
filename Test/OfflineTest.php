@@ -65,7 +65,11 @@ class OfflineTest extends Base
         );
         $this->assertStringContainsString('<meta name="pwa-home" content="'.$base.'">', $body);
         // The CSP forbids inline script, so the reconnect logic is a precached file.
-        $this->assertStringContainsString('<script src="'.$base.'plugins/Pwa/Assets/offline.js"></script>', $body);
+        // Versioned, like the worker's precache entry, so an upgrade never serves an older script.
+        $this->assertStringContainsString(
+            '<script src="'.$base.'plugins/Pwa/Assets/offline.js?v='.\Kanboard\Plugin\Pwa\Plugin::VERSION.'"></script>',
+            $body
+        );
         $this->assertSame(0, preg_match('~<script(?![^>]*\bsrc=)~', $body));
 
         $this->assertSame(1, preg_match('~<style>(.*?)</style>~s', $body, $style));
