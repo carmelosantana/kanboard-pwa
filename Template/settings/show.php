@@ -47,27 +47,31 @@
     <section data-slot="settings-section">
         <header><h3><?= t('Readiness') ?></h3></header>
         <div data-part="body">
-            <ul>
-                <?php foreach (['secure-context' => t('Secure context'), 'manifest' => t('Manifest'), 'service-worker' => t('Service worker')] as $check => $label): ?>
-                    <li data-pwa-check="<?= $check ?>" data-state="pending">
-                        <span id="pwa-check-<?= $check ?>"><?= $this->text->e($label) ?></span>
-                        <output aria-labelledby="pwa-check-<?= $check ?>" data-ok="<?= $this->text->e(t('Passed')) ?>" data-fail="<?= $this->text->e(t('Failed')) ?>"><?= t('Checking…') ?></output>
-                    </li>
-                <?php endforeach ?>
-            </ul>
+            <div>
+                <ul>
+                    <?php foreach (['secure-context' => t('Secure context'), 'manifest' => t('Manifest'), 'service-worker' => t('Service worker')] as $check => $label): ?>
+                        <li data-pwa-check="<?= $check ?>" data-state="pending">
+                            <span id="pwa-check-<?= $check ?>"><?= $this->text->e($label) ?></span>
+                            <output aria-labelledby="pwa-check-<?= $check ?>" data-ok="<?= $this->text->e(t('Passed')) ?>" data-fail="<?= $this->text->e(t('Failed')) ?>"><?= t('Checking…') ?></output>
+                        </li>
+                    <?php endforeach ?>
+                </ul>
+            </div>
         </div>
     </section>
 
     <section data-slot="settings-section">
         <header><h3><?= t('HTTPS guide') ?></h3></header>
         <div data-part="body">
-            <p><?= t('Choose one of these options to serve Kanboard over HTTPS and make the app installable.') ?></p>
-            <ul>
-                <li><?= t("A reverse proxy with Let's Encrypt") ?></li>
-                <li>Cloudflare Tunnel</li>
-                <li>Tailscale serve</li>
-            </ul>
-            <p><?= t('For local development, localhost counts as secure for testing.') ?></p>
+            <div>
+                <p><?= t('Choose one of these options to serve Kanboard over HTTPS and make the app installable.') ?></p>
+                <ul>
+                    <li><?= t("A reverse proxy with Let's Encrypt") ?></li>
+                    <li>Cloudflare Tunnel</li>
+                    <li>Tailscale serve</li>
+                </ul>
+                <p><?= t('For local development, localhost counts as secure for testing.') ?></p>
+            </div>
         </div>
     </section>
 </div>

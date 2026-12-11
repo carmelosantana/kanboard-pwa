@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.0.2] - 2026-12-11
+
+- Lists on the settings page sit inside one padded row each.
+
 ## [1.0.1] - 2026-12-02
 
 - Reconnecting from the offline page goes only to a clean copy of a known read-only page (dashboard, projects, a board, a task, search or activity). Any other or ambiguous link goes to the home page, so an action link opened while offline is never sent again.
